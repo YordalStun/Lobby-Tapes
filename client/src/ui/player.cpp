@@ -95,7 +95,7 @@ bool media_foundation_ready() {
 
 namespace {
 // Loudness every 50 ms of the given Media Foundation streams, as Windows decodes them.
-std::vector<Envelope> mf_envelopes(IMFMediaSource* src, const std::vector<unsigned long>& streams, int64_t max_ms) {
+std::vector<Envelope> mf_envelopes(IMFMediaSource* src, const std::vector<unsigned long>& streams, int64_t max_ms, const std::atomic<bool>* stop) {
   std::vector<Envelope> out(streams.size());
   IMFSourceReader* rd = nullptr;
   if (FAILED(MFCreateSourceReaderFromMediaSource(src, nullptr, &rd)) || !rd) return {};
@@ -125,7 +125,7 @@ std::vector<Envelope> mf_envelopes(IMFMediaSource* src, const std::vector<unsign
   std::vector<bool> done(streams.size(), false);
   size_t left = streams.size();
   int guard = 0;
-  while (left > 0 && ++guard < 200000) {
+  while (left > 0 && ++guard < 200000 && !(stop && *stop)) {
     DWORD idx = 0, flags = 0;
     LONGLONG ts = 0;
     IMFSample* smp = nullptr;
@@ -176,7 +176,7 @@ std::string join(const std::vector<unsigned long>& v) {
 }
 }  // namespace
 
-std::vector<unsigned long> audio_streams_by_sound(const fs::path& file) {
+std::vector<unsigned long> audio_streams_by_sound(const fs::path& file, const std::atomic<bool>* stop) {
   static std::mutex mu;
   static std::map<std::string, std::vector<unsigned long>> cache;
   std::error_code ec;
@@ -195,9 +195,11 @@ std::vector<unsigned long> audio_streams_by_sound(const fs::path& file) {
   std::vector<unsigned long> out = sorted;
   if (sorted.size() > 1) {
     constexpr int64_t kListen = 90'000;  // the first minute and a half is plenty to tell tracks apart
-    const auto mine = audio_envelopes(file, kListen, 50);
-    const auto theirs = mf_envelopes(src, sorted, kListen);
-    if (mine.size() == sorted.size() && theirs.size() == sorted.size()) {
+    const auto mine = audio_envelopes(file, kListen, 50, 0, stop);
+    const auto theirs = mf_envelopes(src, sorted, kListen, stop);
+    if (stop && *stop) {
+      // not finished: nothing to say, and nothing to remember
+    } else if (mine.size() == sorted.size() && theirs.size() == sorted.size()) {
       const auto m = match_tracks(mine, theirs);
       bool full = true;
       for (size_t k = 0; k < m.size(); ++k) {
@@ -212,6 +214,7 @@ std::vector<unsigned long> audio_streams_by_sound(const fs::path& file) {
   }
   src->Shutdown();
   src->Release();
+  if (stop && *stop) return {};
   std::lock_guard lk(mu);
   cache[key] = out;
   return out;
@@ -328,14 +331,13 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio
   events_ = new Events;
   HRESULT hr = MFPCreateMediaPlayer(nullptr, FALSE, 0, events_, video_, &player_);
   // Our own media source, so its streams can be matched to the file's tracks.
-  IMFMediaSource* src = SUCCEEDED(hr) ? open_media_source(file.wstring()) : nullptr;
+  IMFMediaSource* src = source_ = SUCCEEDED(hr) ? open_media_source(file.wstring()) : nullptr;  // close() ends it
   IMFPMediaItem* item = nullptr;
   if (src && player_) hr = player_->CreateMediaItemFromObject(src, TRUE, 0, &item);
   else if (SUCCEEDED(hr)) hr = E_FAIL;
   if (FAILED(hr) || !player_ || !item) {
     log_warn("player: can't open {} (0x{:08x})", narrow(file.wstring()), (unsigned)hr);
     if (item) item->Release();
-    if (src) src->Release();
     close();
     return false;
   }
@@ -343,7 +345,6 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio
   // found by its place in the file, not by Windows' numbering.
   std::vector<unsigned long> audio_streams = audio_streams_by_sound(file);
   if (audio_streams.size() != audio_stream_order(src).size()) audio_streams = audio_stream_order(src);
-  src->Release();  // the media item holds its own reference
   audio_ = audio >= 0 && audio < (int)audio_streams.size() ? audio : 0;
   for (size_t k = 0; k < audio_streams.size(); ++k) item->SetStreamSelection(audio_streams[k], (int)k == audio_);
   hr = player_->SetMediaItem(item);
@@ -375,6 +376,7 @@ bool VideoPlayer::rate(float r) {
 
 void VideoPlayer::swap(VideoPlayer& o) {
   std::swap(player_, o.player_);
+  std::swap(source_, o.source_);
   std::swap(video_, o.video_);
   std::swap(placed_, o.placed_);
   std::swap(file_, o.file_);
@@ -411,6 +413,11 @@ void VideoPlayer::close() {
     player_->Shutdown();
     player_->Release();
     player_ = nullptr;
+  }
+  if (source_) {  // the player doesn't do this for a source it was given
+    source_->Shutdown();
+    source_->Release();
+    source_ = nullptr;
   }
   if (events_) events_->Release();
   events_ = nullptr;

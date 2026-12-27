@@ -19,6 +19,7 @@
 #include "gl/log.h"
 #include "gl/util.h"
 #include "../guard.h"
+#include "../matches.h"
 #include "../muxer.h"
 #include <thread>
 
@@ -709,19 +710,25 @@ void LibraryWindow::delete_match() {
   frames_.let_go();
   waves_.let_go();
   player_.close();
-  std::wstring from = e->folder;
-  from.push_back(L'\0');  // double-null terminated
-  SHFILEOPSTRUCTW op{};
-  op.hwnd = hwnd_;
-  op.wFunc = FO_DELETE;
-  op.pFrom = from.c_str();
-  op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT;
-  if (SHFileOperationW(&op) != 0 || op.fAnyOperationsAborted) {
-    MessageBoxW(hwnd_, L"Couldn't move it to the Recycle Bin. Is the video open in another program?", L"Lobby Tapes",
-                MB_ICONWARNING);
+  if (measuring_) *measuring_ = true;
+  measured_.clear();
+  // The copy for the crew that's being made or sent of it stops too.
+  const std::string id = e->s.id, sending = "game:" + id;
+  const auto t = hub_ ? hub_->transfers().find(sending) : std::nullopt;
+  const bool stopped = t && t->state != Transfer::Done && t->state != Transfer::Failed;
+  if (stopped) hub_->cancel(sending);
+  const HCURSOR was = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+  const bool gone = recycle_match(e->folder, hwnd_);
+  SetCursor(was);
+  if (!gone) {
+    if (stopped) hub_->transfers().forget_cancel(sending);  // it stays, so the crew may have it after all
+    MessageBoxW(hwnd_, L"Couldn't move it to the Recycle Bin, because something still has it open.\n\n"
+                       L"Lobby Tapes may be saving a clip of it or sending it to your crew: try again when that's done. "
+                       L"Or it's open in another program.", L"Lobby Tapes", MB_ICONWARNING);
     return;
   }
-  log_info("library: deleted {} (to the Recycle Bin)", e->s.id);
+  if (stopped) hub_->transfers().remove(sending);
+  log_info("library: deleted {} (to the Recycle Bin)", id);
   go(Page::Game);
   refresh();
 }
@@ -740,13 +747,15 @@ void LibraryWindow::toast(const std::wstring& t) {
 void LibraryWindow::measure_tracks() {
   const Entry* e = match();
   if (!e || measured_ == e->s.id) return;
+  if (measuring_) *measuring_ = true;  // you're looking at another one now
+  const auto stop = measuring_ = std::make_shared<std::atomic<bool>>(false);
   // Older recordings: measure the tracks once, in the background, so silent ones are marked.
   if (!e->s.extra.contains("track_levels") && e->s.state != SessionState::Recording && !e->s.files.empty()) {
     const fs::path folder = e->folder, file = folder / widen(e->s.files.front().name);
     HWND hw = hwnd_;
     background([=] {
       guarded("track levels", [&] {
-        auto lv = audio_levels_db(file);
+        auto lv = audio_levels_db(file, 600'000, stop.get());
         if (lv.empty()) return;
         edit_session(folder / L"session.json", [&](Session& s) {
           s.extra["track_levels"] = lv;
@@ -764,9 +773,9 @@ void LibraryWindow::measure_tracks() {
   if (e->s.state != SessionState::Recording) {
     std::vector<fs::path> files;
     for (auto& f : e->s.files) files.push_back(fs::path(e->folder) / widen(f.name));
-    background([files] {
+    background([files, stop] {
       guarded("audio order", [&] {
-        for (auto& f : files) if (fs::exists(f)) audio_streams_by_sound(f);
+        for (auto& f : files) if (!*stop && fs::exists(f)) audio_streams_by_sound(f, stop.get());
         return true;
       });
     });

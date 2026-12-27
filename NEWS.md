@@ -8,6 +8,7 @@ Plain words, one line each, the biggest first.
 - Lobby Tapes looks like its name now: a worn cassette is the logo everywhere, and the app opens with it dropping onto the forest floor.
 - The first setup has a new opening in 4K: a tape falls into the moss, and from there the walk through the forest begins. See it again in Settings, About, First setup.
 - No internet stops nobody any more: the setup opens the version you already have, and the app says in one line that you're offline. Recording works as always.
+- Deleting a match works right after watching it: the app lets go of the video first, and stops the copy it was making for your crew.
 
 ## Build 235
 

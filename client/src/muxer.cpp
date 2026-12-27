@@ -538,7 +538,7 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
   return true;
 }
 
-std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms) {
+std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms, const std::atomic<bool>* stop) {
   std::vector<double> out;
   AVFormatContext* in = nullptr;
   if (avformat_open_input(&in, u8(file).c_str(), nullptr, nullptr) < 0) return out;
@@ -561,7 +561,7 @@ std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms) {
   AVPacket* pkt = av_packet_alloc();
   AVFrame* fr = av_frame_alloc();
   const AVRational ms{1, 1000};
-  while (av_read_frame(in, pkt) >= 0) {
+  while (!(stop && *stop) && av_read_frame(in, pkt) >= 0) {
     const int si = pkt->stream_index;
     const int k = si < (int)slot.size() ? slot[si] : -1;
     if (k >= 0 && dec[k]) {
@@ -594,10 +594,12 @@ std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms) {
   av_packet_free(&pkt);
   av_frame_free(&fr);
   avformat_close_input(&in);
+  if (stop && *stop) out.clear();  // half of it says nothing
   return out;
 }
 
-std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t max_ms, int win_ms, int64_t from_ms) {
+std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t max_ms, int win_ms, int64_t from_ms,
+                                                const std::atomic<bool>* stop) {
   std::vector<std::vector<float>> out;
   AVFormatContext* in = nullptr;
   if (avformat_open_input(&in, u8(file).c_str(), nullptr, nullptr) < 0) return out;
@@ -623,7 +625,7 @@ std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t ma
   AVFrame* fr = av_frame_alloc();
   const AVRational ms{1, 1000};
   if (from_ms > 0) avformat_seek_file(in, -1, INT64_MIN, std::max<int64_t>(0, from_ms - 200) * 1000, from_ms * 1000, 0);
-  while (av_read_frame(in, pkt) >= 0) {
+  while (!(stop && *stop) && av_read_frame(in, pkt) >= 0) {
     const int si = pkt->stream_index;
     const int k = si < (int)slot.size() ? slot[si] : -1;
     if (k >= 0 && dec[k]) {
@@ -666,6 +668,7 @@ std::vector<std::vector<float>> audio_envelopes(const fs::path& file, int64_t ma
   av_packet_free(&pkt);
   av_frame_free(&fr);
   avformat_close_input(&in);
+  if (stop && *stop) out.clear();  // half of it says nothing
   return out;
 }
 

@@ -439,6 +439,7 @@ class LibraryWindow {
   // Audio: which track plays, and what a saved clip gets.
   int audio_ = 0;
   bool mic_mono_ = false;
+  std::shared_ptr<std::atomic<bool>> measuring_;  // set it to true and whoever is reading that recording lets go
   std::string measured_;       // the recording whose tracks were looked at last
   D2D1_RECT_F audio_btn_{};
   // Crew

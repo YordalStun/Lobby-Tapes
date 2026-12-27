@@ -22,6 +22,10 @@ bool same_volume(const fs::path& a, const fs::path& b);
 bool move_match(const fs::path& dir, const fs::path& folder, const std::function<bool()>& cancel, std::string* err,
                 bool other_drive = false);  // true: do it the long way even on one drive (for the self-test)
 
+// Puts a match in the Recycle Bin. Something in the app may still be letting go of its video, so it
+// waits for that, `wait_ms` at most. false: it's still where it was.
+bool recycle_match(const fs::path& dir, void* window, int wait_ms = 5000);
+
 // Cleans up after a move that a power cut or crash broke off.
 void finish_moves(const fs::path& recordings, const fs::path& archive);
 

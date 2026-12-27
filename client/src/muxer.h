@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -75,10 +76,12 @@ bool cut_with_audio(const fs::path& src, const fs::path& dst, int64_t start_ms, 
                     std::string* err = nullptr);
 // How loud each audio track is (RMS in dBFS, -120 for silence), from the first
 // `max_ms` of the file. Tells a silent track from a working one.
-std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms = 600'000);
+// `stop`: give up as soon as it's true and let go of the file; nothing comes back then (also below).
+std::vector<double> audio_levels_db(const fs::path& file, int64_t max_ms = 600'000, const std::atomic<bool>* stop = nullptr);
 // Loudness of each audio track (file order) every `win_ms`, in dB clamped to -80..0,
 // up to `max_ms`, from `from_ms` on. Used to find which track Windows' player calls which, and to draw the sound.
-std::vector<std::vector<float>> audio_envelopes(const std::filesystem::path& file, int64_t max_ms, int win_ms = 50, int64_t from_ms = 0);
+std::vector<std::vector<float>> audio_envelopes(const std::filesystem::path& file, int64_t max_ms, int win_ms = 50, int64_t from_ms = 0,
+                                                const std::atomic<bool>* stop = nullptr);
 bool cut_clip(const fs::path& src, const fs::path& dst, int64_t start_ms, int64_t end_ms, bool all_audio,
               std::string* err = nullptr);
 

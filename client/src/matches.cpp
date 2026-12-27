@@ -1,5 +1,6 @@
 #include "matches.h"
 #include <windows.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <map>
 #include <set>
@@ -122,6 +123,32 @@ bool move_match(const fs::path& dir, const fs::path& folder, const std::function
   fs::remove_all(going, ec);
   if (ec) log_warn("storage: {} was moved, but its old folder is still there: {}", narrow(name.wstring()), ec.message());
   return true;
+}
+
+bool recycle_match(const fs::path& dir, void* window, int wait_ms) {
+  const auto until = GetTickCount64() + (ULONGLONG)std::max(0, wait_ms);
+  std::error_code ec;
+  for (;;) {
+    Marks files;
+    const bool busy = marks_of(dir, &files) && in_use(dir, files);
+    const bool last = GetTickCount64() >= until;
+    if (!busy || last) {  // the last time it's tried anyway: Windows knows best
+      std::wstring from = dir.wstring();
+      from.push_back(L'\0');  // double-null terminated
+      SHFILEOPSTRUCTW op{};
+      op.hwnd = static_cast<HWND>(window);
+      op.wFunc = FO_DELETE;
+      op.pFrom = from.c_str();
+      op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;  // whoever asked says what went wrong
+      const int r = SHFileOperationW(&op);
+      if (r == 0 && !op.fAnyOperationsAborted && !fs::exists(dir, ec)) return true;
+      if (last) {
+        log_warn("storage: {} couldn't go to the Recycle Bin ({}{})", narrow(dir.filename().wstring()), r, busy ? ", it's in use" : "");
+        return false;
+      }
+    }
+    Sleep(50);
+  }
 }
 
 void finish_moves(const fs::path& recordings, const fs::path& archive) {

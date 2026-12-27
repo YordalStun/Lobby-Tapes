@@ -10,6 +10,7 @@
 #include <format>
 #include <fstream>
 #include <mutex>
+#include <thread>
 #include <vector>
 #include "audio_capture.h"
 #include "audio_encoder.h"
@@ -522,10 +523,12 @@ void check_multicam(const fs::path& where, Report& rep) {
   if (!write_tone_mkv(where / L"a.mkv", {}, 1500) || !remux_to_mp4(where / L"a.mkv", where / L"a.mp4", &err) || !fs::copy_file(where / L"a.mp4", where / L"b.mp4", fs::copy_options::overwrite_existing, ec))
     return rep.check(false, "multicam test videos" + (err.empty() ? "" : ": " + err), false);
   const HWND top = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  bool played = false;
   {
     ui::VideoPlayer big, small;
     small.mute(true);
     const bool opened = big.open(top, where / L"a.mp4", 0) && small.open(top, where / L"b.mp4", 0);
+    played = opened;
     auto run = [&](int ms, const std::function<void()>& each) {
       const DWORD end = GetTickCount() + ms;
       for (MSG m; GetTickCount() < end; Sleep(10)) {
@@ -550,6 +553,16 @@ void check_multicam(const fs::path& where, Report& rep) {
       big.swap(small);
       rep.check(big.file().filename() == L"b.mp4" && small.file().filename() == L"a.mp4" && std::llabs(big.position_ms() - was) < 200 && big.playing(), "multicam: they trade places and play on");
     }
+  }
+  // The player let go of them, also after they traded places: a match you've watched can be deleted.
+  if (played) {
+    std::string held;
+    for (auto* f : {L"a.mp4", L"b.mp4"}) {
+      const HANDLE h = CreateFileW((where / f).c_str(), GENERIC_READ | DELETE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+      if (h == INVALID_HANDLE_VALUE) held += " " + narrow(f) + " (" + std::to_string(GetLastError()) + ")";
+      else CloseHandle(h);
+    }
+    rep.check(held.empty(), "a closed player lets go of its video" + (held.empty() ? "" : ", but not of" + held));
   }
   DestroyWindow(top);
   fs::remove_all(where, ec);
@@ -603,6 +616,18 @@ void check_moves(const fs::path& where, Report& rep) {
   fs::rename(dir, main / (L".leaving-" + id.wstring()), ec);
   finish_moves(main, arch);
   rep.check(ok && whole(arch) && alone(main) == 0, "a move broken off by a power cut is put right");
+  // Deleting one: not while something has it open, but it waits for whoever is about to let go.
+  const fs::path last = arch / id;
+  auto hold = [&] { return CreateFileW((last / L"recording.mp4").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); };
+  HANDLE h = hold();
+  ok = !recycle_match(last, nullptr, 200) && whole(arch);
+  CloseHandle(h);
+  rep.check(ok, "a match that's in use isn't deleted, not even half");
+  h = hold();
+  std::thread later([h] { Sleep(400); CloseHandle(h); });
+  ok = recycle_match(last, nullptr, 5000) && !fs::exists(last, ec) && alone(arch) == 0;
+  later.join();
+  rep.check(ok, "and it goes to the Recycle Bin as soon as that lets go");
   fs::remove_all(where, ec);
 }
 

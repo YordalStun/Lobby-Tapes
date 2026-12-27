@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <d2d1.h>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -19,7 +20,8 @@ std::vector<unsigned long> audio_stream_order(IMFMediaSource* src);
 // The same, but checked by listening: each track as Windows decodes it is compared
 // with the file's own tracks (decoded by FFmpeg) so the right sound gets the right
 // name whatever order Windows lists them in. Remembered per file; slow the first time.
-std::vector<unsigned long> audio_streams_by_sound(const std::filesystem::path& file);
+// `stop`: give up as soon as it's true and let go of the file.
+std::vector<unsigned long> audio_streams_by_sound(const std::filesystem::path& file, const std::atomic<bool>* stop = nullptr);
 IMFMediaSource* open_media_source(const std::wstring& file);  // nullptr if Windows can't open it
 bool media_foundation_ready();
 // Self-test: what Windows plays for audio track k (counted the player's way):
@@ -66,6 +68,7 @@ class VideoPlayer {
 
  private:
   IMFPMediaPlayer* player_ = nullptr;
+  IMFMediaSource* source_ = nullptr;  // what it plays: ours to shut down, or the file stays open until the app closes
   HWND video_ = nullptr;
   RECT placed_{};              // where that is now; empty: hidden
   std::filesystem::path file_;
