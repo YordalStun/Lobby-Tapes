@@ -34,11 +34,12 @@ jobs:
             third_party/openssl-win64
           key: win7-deps-${{ hashFiles('tools/build-ffmpeg-win64.sh', 'tools/build-openssl-win64.sh') }}
       - run: tools/package-win7.sh "$BUILD" out
+      - run: cp -r out/LobbyTapesServer-*-win7-x64 out/server  # a * in the upload would keep the folder around it
       - run: mkdir out/tests && cp build/win7/tests/gl_tests.exe out/tests/ && cp -r packs out/tests/packs && cp -r tests/packs out/tests/samples
       - uses: actions/upload-artifact@v4
         with:
           name: LobbyTapesServer-win7-x64
-          path: out/LobbyTapesServer-*-win7-x64/
+          path: out/server/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
