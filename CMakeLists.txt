@@ -11,6 +11,7 @@ endif()
 option(GL_CLIENT "Build the Windows client" ${WIN32})
 option(GL_SERVER "Build the friend server" ON)
 option(GL_TESTS  "Build unit tests" ON)
+option(GL_WIN7   "Server for Windows 7, 64-bit (tools/package-win7.sh)" OFF)
 
 # ---- Version: one build number for client and server -----------------------
 set(GL_GEN_DIR "${CMAKE_BINARY_DIR}/generated")
@@ -24,7 +25,12 @@ execute_process(COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${CMAKE_SOURCE_DIR} -DOUT_FIL
                 -P ${CMAKE_SOURCE_DIR}/cmake/GenerateVersion.cmake)
 
 if(MINGW)
-  add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+  add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+  if(GL_WIN7)
+    add_compile_definitions(GL_WIN7 _WIN32_WINNT=0x0601 WINVER=0x0601)
+  else()
+    add_compile_definitions(_WIN32_WINNT=0x0A00 WINVER=0x0A00)
+  endif()
   # Ship without MinGW runtime DLLs.
   add_link_options(-static -static-libgcc -static-libstdc++)
 endif()

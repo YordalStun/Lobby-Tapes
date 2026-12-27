@@ -2,6 +2,9 @@
 #include "gl/build_info.h"
 
 1 ICON "lobbytapes.ico"
+#ifdef GL_WIN7
+1 24 "win7.manifest"
+#endif
 
 
 VS_VERSION_INFO VERSIONINFO

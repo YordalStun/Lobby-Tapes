@@ -66,8 +66,15 @@ std::unique_ptr<Proc> Proc::start(const std::vector<std::string>& args, std::fun
   si.hStdOutput = ow;
   si.hStdError = ew;
   PROCESS_INFORMATION pi{};
-  const BOOL ok = CreateProcessW(widen(args[0]).c_str(), line.data(), nullptr, nullptr, TRUE,
-                                 CREATE_NO_WINDOW | CREATE_SUSPENDED | IDLE_PRIORITY_CLASS, nullptr, nullptr, &si, &pi);
+  constexpr DWORD kFlags = CREATE_NO_WINDOW | CREATE_SUSPENDED | IDLE_PRIORITY_CLASS;
+  BOOL ok = FALSE;
+#ifdef GL_WIN7
+  // A program can only be in one job there, and Task Scheduler starts the server in one. Outside it, ours works.
+  const std::wstring again = line;
+  ok = CreateProcessW(widen(args[0]).c_str(), line.data(), nullptr, nullptr, TRUE, kFlags | CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr, &si, &pi);
+  if (!ok) line = again;  // not allowed to leave
+#endif
+  if (!ok) ok = CreateProcessW(widen(args[0]).c_str(), line.data(), nullptr, nullptr, TRUE, kFlags, nullptr, nullptr, &si, &pi);
   if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
   if (!ok) return fail("couldn't start it");
   CloseHandle(ow);

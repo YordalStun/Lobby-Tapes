@@ -7,6 +7,7 @@
 # ffmpeg.exe, ffprobe.exe and the filter library are for the server package only:
 # the server runs them to shrink shared games in its quiet hours.
 # Output: third_party/ffmpeg-win64/{include,lib,bin}
+# With WIN7=1: one that also works on Windows 7, in third_party/ffmpeg-win7 (tools/package-win7.sh).
 set -euo pipefail
 
 FFMPEG_VERSION="${FFMPEG_VERSION:-8.0.1}"
@@ -14,8 +15,9 @@ NVHEADERS_VERSION="${NVHEADERS_VERSION:-13.0.19.0}"
 SVTAV1_VERSION="${SVTAV1_VERSION:-3.1.2}"
 VVENC_VERSION="${VVENC_VERSION:-1.13.1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${OUT:-$ROOT/third_party/ffmpeg-win64}"
-WORK="${WORK:-$ROOT/build/ffmpeg-src}"
+WIN7="${WIN7:-}"
+OUT="${OUT:-$ROOT/third_party/ffmpeg-win${WIN7:+7}$([ -n "$WIN7" ] || echo 64)}"
+WORK="${WORK:-$ROOT/build/ffmpeg-src${WIN7:+-win7}}"
 JOBS="${JOBS:-$(nproc)}"
 CROSS="${CROSS:-x86_64-w64-mingw32}"
 
@@ -67,6 +69,15 @@ lib vvenc "vvenc-$VVENC_VERSION" -DVVENC_INSTALL_FULLFEATURE_APP=OFF -DVVENC_ENA
 sed -i 's/^Libs.private:.*/Libs.private:/' "$CODECS/lib/pkgconfig/libvvenc.pc"
 
 cd "ffmpeg-$FFMPEG_VERSION"
+if [ -n "$WIN7" ]; then
+  # Windows' own H.264 encoder: two functions from Windows 8 are only for pictures on the graphics card, which the
+  # server never uses, but without them it gives up. And finding DLLs mustn't need Windows 7's update KB2533623.
+  sed -i '/LOAD_MF_FUNCTION(c, MFCreateDXGI\(SurfaceBuffer\|DeviceManager\));/d' libavcodec/mfenc.c
+  sed -i 's/^#if _WIN32_WINNT < 0x0602$/#if 1/' compat/w32dlfcn.h
+  if grep -q 'LOAD_MF_FUNCTION(c, MFCreateDXGI' libavcodec/mfenc.c || ! grep -q '^#if 1$' compat/w32dlfcn.h; then
+    echo "The Windows 7 changes don't fit this FFmpeg"; exit 1
+  fi
+fi
 PKG_CONFIG_PATH="$NVPREFIX/lib/pkgconfig:$CODECS/lib/pkgconfig" ./configure \
   --prefix="$OUT" \
   --target-os=mingw32 --arch=x86_64 --cross-prefix="$CROSS-" \
