@@ -101,6 +101,7 @@ class SetupWindow {
   float hot(int id) const;
   std::wstring said_quality(const Config& c) const;
 
+  double welcome_time() const;
   void welcome_page(), ask_page(), run_page(), result_page(), change_page(), quality_page(), old_page(), folders_page(),
       space_page(), start_page(), crew_page(), invite_page(), account_page(), in_page();
   void page_marks();                  // Back, and the dots at the bottom

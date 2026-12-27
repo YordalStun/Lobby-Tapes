@@ -274,8 +274,8 @@ int shoot_setup(HINSTANCE inst, const fs::path& out, const Config& cfg, const fs
   for (auto& s : all) count(s.name, win.shoot(s.page, out / (std::wstring(s.name) + L".png"), cfg, *s.bench, s.info ? *s.info : JoinInfo{}));
   if (fs::exists(media / L"setup-leg1.mp4")) {
     SetEnvironmentVariableW(L"LOBBYTAPES_FILM", L"1");
-    count(L"w1-logo-flies-past", win.shoot_walk(P::Welcome, P::Ask, 0.7, out / L"w1-logo-flies-past.png"));
-    count(L"w2-screen-ahead", win.shoot_walk(P::Welcome, P::Ask, 2.75, out / L"w2-screen-ahead.png"));
+    count(L"w1-up-from-the-tape", win.shoot_walk(P::Welcome, P::Ask, 0.55, out / L"w1-up-from-the-tape.png"));
+    count(L"w2-screen-ahead", win.shoot_walk(P::Welcome, P::Ask, 4.28, out / L"w2-screen-ahead.png"));
     count(L"w3-into-the-hut", win.shoot_walk(P::Crew, P::Invite, 4.5, out / L"w3-into-the-hut.png"));
     count(L"w4-by-the-fire", win.shoot_walk(P::Account, P::In, 2.0, out / L"w4-by-the-fire.png"));
   }

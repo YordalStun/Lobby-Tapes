@@ -280,11 +280,12 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
 ### 6.x Lobby Tapes look (in progress, `docs/brand/lobby-tapes/`)
 
 - [x] The logo is the Mixtape tape (26 Dec 2026). It replaces the play button (A4).
-- [ ] New opening of the first setup: a real-size tape is dropped on the forest floor, handheld camera, slow move in, pan up, straight on into the walk.
+- [x] New opening of the first setup: a real-size tape is dropped on the forest floor, handheld camera, slow move in, pan up, straight on into the walk.
   - [x] The still, the draft and the whole shot in full HD.
-  - [ ] The 4K render on the gaming PC (`docs/brand/lobby-tapes/drop/pc`).
-  - [ ] In the app: take the small "LOBBY TAPES" line off the Welcome screen (`client/src/ui/setup.cpp`). The tape above it says it already.
-  - [ ] In the app: `intro` ends on the tape, `logo` becomes the 4 second loop with drifting light and leaves, `leg1` starts with the pan up.
+  - [x] The 4K render on the gaming PC, in the finest quality (`docs/brand/lobby-tapes/drop/pc`), and the app's clips out of it (`drop/app4k.py`).
+  - [x] In the app: the small "LOBBY TAPES" line is off the Welcome screen (`client/src/ui/setup.cpp`). The tape above it says it already.
+  - [x] In the app: `intro` ends on the tape, `logo` is the loop with drifting light and leaves, `leg1` starts with the pan up.
+  - [ ] The release `media-3` with these files has to be up before the app's release.
 - [x] The new logo everywhere in the app, and the new splash (approved 26 Dec 2026, `client/src/ui/mark.h`). The app's splash is cut from the film (`client/res/splash.mp4`), the small setup draws its tape.
 - [ ] Pick a sound style for the animations and the render screen: real tape deck, soft glow or warm keys.
 
@@ -341,7 +342,7 @@ For a LAN party: the owner switches it on for a day under Crew > Admin > LAN Mod
   - **While a video plays, every other sound from the app is muted**: ambience, page-change sounds and the marker chime. This covers any video in the app (match, highlight or clip editor) and every theme.
     - Other sounds fade out as the video starts, and fade back in when it is paused, ends or is closed.
     - Only one video plays at a time. Other programs, such as music or voice chat, are left alone.
-  - **Start screen sound (picked):** the clean and modern one. Its three hits land on the moments the logo pieces lock. File: `docs/mockups/setup/start4k/sound/logo-clean-modern.flac`.
+  - **Start screen sound:** the tape landing in the moss (26 Dec 2026, `docs/brand/lobby-tapes/drop/app_sound.py`). Before that: the logo's three hits.
   - **Button sounds (picked):** one soft tap for every button, always the same, and a quieter tick when pointing at one. No button gets a bigger or different sound. Files: `button-click.wav` and `button-point.wav` in the same folder. They follow the same rules as all other app sound.
   - Sound on/off and the volume are in Settings, Look, next to the theme. Sound is separate from the animations switch.
   - To decide: the marker chime is an existing setting that plays in game. Keep it as an option, or remove it.

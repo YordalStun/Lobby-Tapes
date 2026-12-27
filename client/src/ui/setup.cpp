@@ -28,6 +28,7 @@ namespace {
 
 constexpr UINT WM_FRAME = WM_APP + 1;
 constexpr double kRise = 1.05;     // a page starts to appear this long before the walk ends
+constexpr double kTapeFirst = 2.25;  // the film has this much to itself: a tape falls, and we go closer
 constexpr UINT32 kWhite = 0xF1EFF8, kSoft = 0xCFCCDD, kQuiet = 0xA9A6BA, kInk = 0x0B0D14;
 constexpr double kDissolve = 1.25;
 constexpr bool kThemes = false;    // the app can't change its look yet (TODO 6.3): until it can, the setup doesn't ask about it
@@ -291,7 +292,7 @@ LRESULT SetupWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
   };
   double loud = 0;  // where on the volume's line the mouse is
   // Nothing can be pressed until the page is there.
-  auto live = [&] { return !finished_ && dissolve_ < 0 && walk_.empty() && page_from_ >= 0 && now() >= page_from_ + (page_ == Page::Welcome ? 3.2 : 0.1); };
+  auto live = [&] { return !finished_ && dissolve_ < 0 && walk_.empty() && page_from_ >= 0 && now() >= page_from_ + (page_ != Page::Welcome ? 0.1 : film_on_ && !still_ ? 3.2 + kTapeFirst : 3.2); };
   switch (m) {
     case WM_FRAME:
       tick_waiting_ = false;
@@ -978,7 +979,7 @@ void SetupWindow::frame() {
     const bool on = std::fmod(t - caret_from_, 1.06) < 0.53;
     if (on != caret_was) caret_was = on, dirty_ = true;
   }
-  if (page_ == Page::Welcome && old_page_ == Page::Welcome && (film_.walking() ? film_.walk_time() : t - opened_) < 5.2) dirty_ = true;
+  if (page_ == Page::Welcome && old_page_ == Page::Welcome && (film_.walking() ? film_.walk_time() : t - opened_) < 5.2 + kTapeFirst) dirty_ = true;
   if (page_ == Page::Run && t - last_ > 0.07) dirty_ = true;       // the little wheel, a few times a second
   else if (page_ == Page::Run && !dirty_) { if (!draw) return; }
   if (found_from_ >= 0 && t - found_from_ < 0.6) dirty_ = true;
@@ -1006,7 +1007,11 @@ ComPtr<ID2D1Bitmap1> SetupWindow::shade(Page p, float* strength) {
   int key = 0;
   *strength = 0.42f;
   switch (p) {
-    case Page::Welcome: return {};
+    case Page::Welcome:  // comes with the words
+      o[0] = {640, 418, 384, 100, 1};
+      key = 7;
+      *strength = 0.42f * (float)ss((welcome_time() - 2.2) / 0.8);
+      break;
     case Page::Ask: case Page::Run: case Page::Start: break;
     case Page::Result: case Page::Change: case Page::Old: case Page::Quality: o[0] = {640, 380, 520, 370, 1}; key = 1; *strength = 0.46f; break;
     case Page::Folders: o[0] = {640, 380, 560, 350, 1}; key = 2; *strength = 0.48f; break;
@@ -1313,7 +1318,7 @@ void SetupWindow::volume_mark() {
   auto* dc = stage_.dc();
   const float W = stage_.width() / stage_.scale(), H = stage_.height() / stage_.scale(), y = 35;
   float a = 1;  // on the first page it comes with the words
-  if (page_ == Page::Welcome && old_page_ == Page::Welcome) a = (float)ss(((film_on_ && !still_ ? (film_.walking() ? film_.walk_time() : 99) : now() - opened_ + 2.2) - 2.3) / 0.6);
+  if (page_ == Page::Welcome && old_page_ == Page::Welcome) a = (float)ss((welcome_time() - 2.3) / 0.6);
   if (a <= 0) return;
   over_.begin_on(dc, W, H);
   dc->SetTransform(D2D1::Matrix3x2F::Scale(at_.s, at_.s) * D2D1::Matrix3x2F::Translation(W - kVolW * at_.s, 0));
@@ -1383,26 +1388,21 @@ void SetupWindow::paint_page() {
   order_.push_back(S_VOLUME);
 }
 
+// The welcome page's own clock: its words start at 2.3.
+double SetupWindow::welcome_time() const {
+  if (page_ != Page::Welcome) return 99;  // on the way out
+  if (!film_on_ || still_) return now() - opened_ + 2.2;
+  return film_.walking() ? film_.walk_time() - kTapeFirst : 99;
+}
+
 void SetupWindow::welcome_page() {
-  // The words come in one after the other once the logo stands there (2.3 s into the film).
-  const double t = film_on_ && !still_ ? (film_.walking() ? film_.walk_time() : 99) : now() - opened_ + 2.2;
+  // The words come in one after the other once the tape lies still and we're close to it. The name is on the tape.
+  const double t = welcome_time();
   auto in = [&](double at, float rise, float* dy) {
     *dy = (float)((1 - out3((t - at) / 0.65)) * rise);
     return (float)ss((t - at) / 0.45);
   };
   float dy = 0;
-  if (float a = in(2.3, 8, &dy); a > 0) {
-    const wchar_t* name = L"LOBBY TAPES";
-    float w = 0;
-    for (const wchar_t* c = name; *c; ++c) w += cv_.text_width(std::wstring(1, *c), 15, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 7;
-    float x = 640 - (w - 7) / 2;
-    for (const wchar_t* c = name; *c; ++c) {
-      const std::wstring s(1, *c);
-      const float cw = cv_.text_width(s, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-      shadowed(s, {x, 330 + dy, x + cw + 4, 352 + dy}, 15, 0xD9D6E8, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, a, 12, 0.95f, 1);
-      x += cw + 7;
-    }
-  }
   {
     const std::wstring s = L"Welcome aboard";
     if (t > 3.6) {
@@ -1945,7 +1945,7 @@ bool SetupWindow::click_through(const Config& cfg, const std::vector<Press>& pre
     for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) { TranslateMessage(&m); DispatchMessageW(&m); }
     Sleep(2);
   };
-  auto at_rest = [&] { return walk_.empty() && page_from_ >= 0 && now() > page_from_ + page_fade_ + 0.1 && now() > opened_ + (page_ == Page::Welcome ? 4.5 : 0); };
+  auto at_rest = [&] { return walk_.empty() && page_from_ >= 0 && now() > page_from_ + page_fade_ + 0.1 && now() > opened_ + (page_ == Page::Welcome ? 4.5 + kTapeFirst : 0); };
   show(cfg);
   if (!stage_.ok()) { *said = "no window"; return false; }
   int n = 0;

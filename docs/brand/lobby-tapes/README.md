@@ -66,4 +66,10 @@ Board: https://claude.ai/artifact/EQGVtUtHbA5e5RBEx2kEv2
 | Splash of the app and the small setup | `splash.cpp` | the tape drops in and winds from reel to reel; tangled when it can't get online |
 
 The splash cut from the film is `app/splash-film.mp4` (880x560, made by `drop/splash.py`). It needs video, so only the app itself can use it: the small setup program gets the drawn one.
-The finished opening is put together by `drop/filmhd.py`. `drop/pc/` is the folder that renders it in 4K on a gaming PC.
+`drop/pc/` renders the opening in 4K on a gaming PC. What comes back (`opening.mkv`, `loop.mkv`: the light of every picture; the owner keeps them, they're in the draft release "4k Tape Drop") goes through:
+
+- `drop/app4k.py`: the app's three clips, `setup-intro`, `setup-logo` (the loop behind the choice) and `setup-leg1`. `intro` ends 58 pictures into the loop and `logo` starts there, so they join without a seam and `intro` stays 8 seconds long.
+- `drop/app_sound.py`: their sounds, without the forest, which the app plays by itself.
+- `drop/splash4k.py`: the splash. `drop/filmhd.py` made the HD film to look at.
+
+In `setup-walk.json` the next screen comes 46 pictures later in `leg1`: that's how long the pan up takes.
