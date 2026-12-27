@@ -3,10 +3,10 @@
   {"name": "setup-forest-in.m4a", "tag": "media-2", "size": 678334, "sha256": "3b3bd99d48f48a4c5a5f58d1fd44d64cc9f915fcf6f89ae91dcd78ff2472049f"},
   {"name": "setup-forest.m4a", "tag": "media-2", "size": 679866, "sha256": "e3a6aede1b2a5da181905d59916d4915975afb8462d108590cfd9210501c9f99"},
   {"name": "setup-found.m4a", "tag": "media-2", "size": 44347, "sha256": "ba6ea461643db6c56a391214dc3a64460858a99814e348d4fb788b7c1f8a999c"},
-  {"name": "setup-intro.m4a", "tag": "media-2", "size": 191521, "sha256": "8e4d058c1d4c5576adbf9ac4b6870247263edaba8f4d2373ec83c8624a92cb45"},
-  {"name": "setup-intro.mp4", "tag": "media-2", "size": 11569455, "sha256": "81d1f2da72de9a267fce85978831886631fb327dba0086643465b55e3158191b"},
-  {"name": "setup-leg1.m4a", "tag": "media-2", "size": 131930, "sha256": "d2501b3b90c170941eb118a238dc21b4b784027854ad71684bedb3480831a2d0"},
-  {"name": "setup-leg1.mp4", "tag": "media-2", "size": 11552004, "sha256": "19cd48383dd6e2e4564f4e84175779ec43e975792cd5dd9817bd6e6268d1bf83"},
+  {"name": "setup-intro.m4a", "tag": "media-3", "size": 30753, "sha256": "e265301d3ef9f6f5c17976c721bb4650c7006ee6fd477d33e4a9e915e3d8b6d0"},
+  {"name": "setup-intro.mp4", "tag": "media-3", "size": 28521596, "sha256": "d9af34e609cef30da387548e3df272d8e5e652eb6d51d26b7738419df9c446e8"},
+  {"name": "setup-leg1.m4a", "tag": "media-3", "size": 145756, "sha256": "d7fa722c30fafdcf11066bad6b9ead0776c0175d637ab1fc0e8ae59fb93c8aef"},
+  {"name": "setup-leg1.mp4", "tag": "media-3", "size": 18476992, "sha256": "a112b4853ac9b138cf2b0c142b28e9f0cce68fe325e88fd276029172c437d6f7"},
   {"name": "setup-leg2.m4a", "tag": "media-2", "size": 126303, "sha256": "8ddead7f9c5aa587f3d87efc7d490dcc86f2a6cbe7719e13c439b0a4a14f6f25"},
   {"name": "setup-leg2.mp4", "tag": "media-2", "size": 9863418, "sha256": "35bd824c01fc78686e137c5c7f9966fd730a3bde2b131886cac6c5efcf247677"},
   {"name": "setup-leg3.m4a", "tag": "media-2", "size": 121813, "sha256": "dd226ae3dd5b8152b0928cb99c68a05db692c4146327603e15a9a60bfbf71ff1"},
@@ -21,7 +21,7 @@
   {"name": "setup-leg7.mp4", "tag": "media-2", "size": 16786738, "sha256": "527f7c53435a885c8c2746518c33e8b63d4416c0eff6e9e0234d831829a14aa0"},
   {"name": "setup-leg8.m4a", "tag": "media-2", "size": 128246, "sha256": "385898c7bb1457928b6bf9523f4fbba389c71c22b8976e9e20227506da571afb"},
   {"name": "setup-leg8.mp4", "tag": "media-2", "size": 7655069, "sha256": "ec6a607635c144f6bead825f917ea79dd29953f19cebc5802e91c1b2d6e28175"},
-  {"name": "setup-logo.mp4", "tag": "media-2", "size": 28601343, "sha256": "5bffc46e0dd4d1c2c21a76546348598f3b594c29b6cb3539c69aa2f971fae723"},
+  {"name": "setup-logo.mp4", "tag": "media-3", "size": 12313470, "sha256": "1c7e166df047c79d74b0ec0fc7611c30b3328cd042a188bb863fd41528cde331"},
   {"name": "setup-main.m4a", "tag": "media-2", "size": 105404, "sha256": "f23732ccfa8d4c7abdfa94155e616820a26f6b05fe34f37e7c81acd8cebfcb90"},
   {"name": "setup-stop1.mp4", "tag": "media-2", "size": 17970180, "sha256": "32a97a85d6ac444a1139a0eaaa88a507c56aa6c0cb3196177e223fb63f23a658"},
   {"name": "setup-stop2.mp4", "tag": "media-2", "size": 11515868, "sha256": "ba5dfc81da1f16639db4d4c8a5220e38ad5cead3f2002828e77858276282b87f"},
@@ -35,5 +35,5 @@
   {"name": "setup-tick.m4a", "tag": "media-2", "size": 9085, "sha256": "3897266eeefbb29c1451edbbdc84f25b362d66d1f4b6c115837781c01167f1dd"},
   {"name": "setup-up.m4a", "tag": "media-2", "size": 121128, "sha256": "6a2fcce44e581cecbf52a80fc5b65a6f163bad28a55d7468c4aeb043c1499a01"},
   {"name": "setup-up.mp4", "tag": "media-2", "size": 4682196, "sha256": "19c291a055ef52e48d00108ef0c6c9d041141a1808fd6e92a028481a8cec41cb"},
-  {"name": "setup-walk.json", "tag": "media-2", "size": 35845, "sha256": "a7eef10b91ba3f269bdc28eb41fe6e633aa4474b73feabec92d1bd1592e685f9"}
+  {"name": "setup-walk.json", "tag": "media-3", "size": 35846, "sha256": "26392804d76e67d169ff13397a1fb8bf69b8d796de76e3b9c17501b6f0385d82"}
 ]
