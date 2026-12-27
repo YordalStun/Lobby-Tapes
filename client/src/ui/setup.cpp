@@ -34,7 +34,7 @@ constexpr double kDissolve = 1.25;
 constexpr bool kThemes = false;    // the app can't change its look yet (TODO 6.3): until it can, the setup doesn't ask about it
 
 enum Id {
-  B_NONE, B_REC, B_CUSTOM, B_YES, B_NO, B_STOP, B_USE, B_CHANGE, B_NEXT, B_MAIN_DIR, B_ARCH_DIR, B_LATER, B_BACK, B_SHARE,
+  B_NONE, B_REC, B_CUSTOM, B_YES, B_NO, B_STOP, B_USE, B_CHANGE, B_NEXT, B_MAIN_DIR, B_ARCH_DIR, B_LATER, B_BACK, B_SHARE, B_AGAIN,
   S_MAIN = 50, S_ARCH, S_VOLUME, B_MUTE, F_INVITE = 60, F_CREW, F_NAME, F_PASS,
   P_QUALITY = 100, P_SHRINK = 110, P_LOOK = 120,           // steppers: +0 left, +1 right
   C_QUALITY = 200, C_SHRINK = 220, C_LOOK = 240,           // choices: + which
@@ -541,6 +541,7 @@ void SetupWindow::set_page(Page p) {
   dirty_ = moved_ = true;
   if (p == Page::Folders || p == Page::Space) find_folders();
   if (p == Page::Invite) focus_ = F_INVITE;
+  stop_waiting();
   if (p == Page::Account) focus_ = info_.kind == "device" ? F_PASS : info_.kind == "setup" && info_.crew.empty() ? F_CREW : F_NAME;
   // The fire is heard more the closer we are to it, the forest softer behind the walls.
   const int s = stop_of(p);
@@ -724,6 +725,7 @@ void SetupWindow::press(int id) {
       break;
     case Page::Account:
       if (id == B_NEXT) send_join();
+      if (id == B_AGAIN) { stop_waiting(); again_ = !again_; error_.clear(); bad_field_ = 0; boxes_[F_NAME].set(L""); boxes_[F_PASS].set(L""); focus_ = F_NAME; dirty_ = true; }
       if (id == B_SHARE) cfg_.share_games = !cfg_.share_games;
       break;
     case Page::In:
@@ -868,17 +870,63 @@ void SetupWindow::check_invite() {
       return;
     }
     if (!a.ok) return fail(widen(a.error), F_INVITE);
-    if (info->kind == "crew" && info->seats_left <= 0)
-      return fail(widen(info->crew) + L" is full right now. Ask its owner to make room, then try again.", F_INVITE);
     info_ = *info;
+    again_ = info->kind == "crew" && info->seats_left <= 0;  // no room for anyone new, but you may be in already
     invite_ok_ = true;
     found_from_ = now();
     sound_.play("found");
   });
 }
 
+void SetupWindow::stop_waiting() {
+  if (wait_stop_) { *wait_stop_ = true; busy_ = false; }
+  wait_stop_.reset();
+  ticket_ = {};
+}
+
+// In the crew already, on another PC: a PC of yours that's in says yes.
+void SetupWindow::send_again() {
+  const std::string user = trim(narrow(boxes_[F_NAME].text)), pw = narrow(boxes_[F_PASS].text);
+  if (user.empty()) return fail(L"Type your user name.", F_NAME);
+  if (pw.empty()) return fail(L"Type your password.", F_PASS);
+  busy_ = true;
+  error_.clear();
+  dirty_ = true;
+  auto door = std::make_shared<JoinDoor>(invite_);
+  auto t = std::make_shared<JoinDoor::Ticket>();
+  auto stop = wait_stop_ = std::make_shared<std::atomic<bool>>(false);
+  hub_->run([=] {
+    CrewHub::Answer a;
+    std::string why;
+    a.ok = door->again(user, pw, t.get(), &why, &a.error);
+    return a;
+  }, [=, this](const CrewHub::Answer& a) {
+    if (*stop) return;
+    if (!a.ok) { stop_waiting(); return fail(widen(a.error), F_PASS); }
+    ticket_ = *t;
+    dirty_ = true;
+    hub_->run([=] {
+      CrewHub::Answer b;
+      b.ok = door->wait_for_yes(*t, pw, *stop, &b.error);
+      return b;
+    }, [=, this](const CrewHub::Answer& b) {
+      if (*stop && !b.ok) return;
+      stop_waiting();
+      if (!b.ok) return fail(widen(b.error), 0);
+      dirty_ = true;
+      joined_ = true;
+      boxes_[F_PASS].set(L"");
+      info_.kind = "device";
+      info_.name = t->username;
+      if (on_joined) on_joined();
+      if (page_ == Page::Account && !finished_) go(Page::In);
+    });
+  });
+}
+
 void SetupWindow::send_join() {
   if (busy_) return;
+  if (again_) return send_again();
   JoinForm f;
   f.password = narrow(boxes_[F_PASS].text);
   if (info_.kind == "device") {
@@ -1812,8 +1860,8 @@ void SetupWindow::invite_page() {
 void SetupWindow::account_page() {
   const bool owner = info_.kind == "setup", device = info_.kind == "device", ask_crew = owner && info_.crew.empty();
   const std::wstring crew = widen(info_.crew);
-  title(device ? L"Welcome back" : L"Who are you?", ask_crew ? 40 : 112, 50);
-  sub(device ? L"Type the password you use for " + crew + L"." : crew.empty() ? L"This is how your crew will see you." : L"This is how " + crew + L" will see you.", ask_crew ? 106 : 178, 19);
+  title(device || again_ ? L"Welcome back" : L"Who are you?", ask_crew ? 40 : 112, 50);
+  sub(again_ ? L"Sign in the way you do on your other PC." : device ? L"Type the password you use for " + crew + L"." : crew.empty() ? L"This is how your crew will see you." : L"This is how " + crew + L" will see you.", ask_crew ? 106 : 178, 19);
   float y = ask_crew ? 150 : 230;
   const float h = (device ? 128 : 250 + (ask_crew ? 100 : 0)) + 100;
   panel(rect(800, y, 440, h), 0x0E0B0C, 0.80f);
@@ -1824,10 +1872,12 @@ void SetupWindow::account_page() {
     y += 100;
   }
   if (!device) {
-    label(L"Name", y + 16);
-    field(F_NAME, rect(828, y + 44, 384, 58), L"Your name", false, false, 24);
+    label(again_ ? L"User name" : L"Name", y + 16);
+    field(F_NAME, rect(828, y + 44, 384, 58), L"Your name", false, false, again_ ? 32 : 24);
     const std::string typed = trim(narrow(boxes_[F_NAME].text));
-    if (typed.empty()) {
+    if (again_) {
+      cv_.text(L"Or the name your crew sees", rect(830, y + 108, 380, 22), 14.5f, 0xBDB9CC);
+    } else if (typed.empty()) {
       cv_.text(L"This is what the crew sees", rect(830, y + 108, 380, 22), 14.5f, 0xBDB9CC);
     } else {
       cv_.text(L"You sign in as ", rect(830, y + 108, 200, 22), 14.5f, 0xBDB9CC);
@@ -1837,7 +1887,7 @@ void SetupWindow::account_page() {
     y += 128;
   }
   label(L"Password", y + 16);
-  field(F_PASS, rect(828, y + 44, 384, 58), device ? L"Your password" : L"At least 8 characters", true, false, 200);
+  field(F_PASS, rect(828, y + 44, 384, 58), device || again_ ? L"Your password" : L"At least 8 characters", true, false, 200);
   y += 122;
   cv_.line({801, y}, {1239, y}, 0xFFFFFF, 0.09f);
   cv_.text(L"Share my games with the crew", rect(830, y + 18, 310, 26), 16, kWhite, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -1850,7 +1900,13 @@ void SetupWindow::account_page() {
   cv_.hit({830, y + 10, 1220, y + 76}, B_SHARE);
   order_.push_back(B_SHARE);
   y += 100;
-  if (!error_.empty()) {
+  if (!ticket_.check.empty()) {
+    const std::wstring say = L"Now open Crew on your other PC and say yes. It shows this number too: " + widen(ticket_.check);
+    const float eh = cv_.para_height(say, 400, 15);
+    panel(rect(800, y, 440, eh + 22), 0x0E0B0C, 0.86f);
+    cv_.para(say, rect(826, y + 9, 400, eh + 6), 15, 0xFCD34D);
+    y += eh + 32;
+  } else if (!error_.empty()) {
     const float eh = cv_.para_height(error_, 400, 15);
     panel(rect(800, y, 440, eh + 22), 0x0E0B0C, 0.86f);
     cv_.para(error_, rect(826, y + 9, 400, eh + 6), 15, 0xFCD34D);
@@ -1859,8 +1915,9 @@ void SetupWindow::account_page() {
     y += 12;
   }
   const bool full = !boxes_[F_PASS].text.empty() && (device || !trim(narrow(boxes_[F_NAME].text)).empty());
-  button(B_NEXT, rect(800, y, 440, 56), busy_ ? L"One moment\u2026" : owner ? L"Create the crew" : device ? L"Connect this PC" : crew.size() > 22 ? L"Join the crew" : L"Join " + crew, true,
+  button(B_NEXT, rect(800, y, 440, 56), !ticket_.check.empty() ? L"Waiting for your yes\u2026" : busy_ ? L"One moment\u2026" : again_ ? L"Sign in" : owner ? L"Create the crew" : device ? L"Connect this PC" : crew.size() > 22 ? L"Join the crew" : L"Join " + crew, true,
          full && !busy_, 18);
+  if (info_.kind == "crew" && (again_ ? info_.seats_left > 0 : !busy_)) link(B_AGAIN, rect(800, y + 66, 440, 24), again_ ? L"I\u2019m new here" : L"In this crew already? Sign in");
 }
 
 void SetupWindow::in_page() {
@@ -1891,6 +1948,7 @@ bool SetupWindow::shoot(Page p, const fs::path& png, const Config& cfg, const Be
   tested_ = bench.state == BenchView::Done && !bench.result.template_id.empty();
   if (tested_) apply_recommended(cfg_, bench.result, true);
   info_ = info;
+  again_ = false;
   invite_ok_ = p == Page::Invite && !info.kind.empty();
   joined_ = p == Page::In && !info.kind.empty();
   if (p == Page::Invite) boxes_[F_INVITE].set(L"friends.example.net/K7QF-9TMB-X4/ABCDEFGHJKLMNPQRSTUV");

@@ -158,6 +158,11 @@ class SetupWindow {
   std::wstring crew_name_;
   Invite invite_;
   JoinInfo info_;
+  bool again_ = false;                           // in the crew already: signing in on another PC
+  JoinDoor::Ticket ticket_;                      // waiting for a yes on that one
+  std::shared_ptr<std::atomic<bool>> wait_stop_;
+  void send_again();
+  void stop_waiting();
   bool invite_ok_ = false, busy_ = false, joined_ = false;
   double found_from_ = -1;
   std::wstring error_;

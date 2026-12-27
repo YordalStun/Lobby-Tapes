@@ -103,6 +103,10 @@ void FriendServer::routes() {
     d.run("UPDATE users SET pass_hash=?, must_change_password=0 WHERE id=?", {crypto::hash_password(new_pw, opt_.pbkdf2_iterations), c->user_id});
     // Other PCs signed in with the old password have to use the new one.
     d.run("DELETE FROM tokens WHERE user_id=? AND fingerprint<>?", {c->user_id, c->fingerprint});
+    {
+      std::lock_guard lk(impl_->arrive_mu);  // a new PC that came with the old one starts over
+      std::erase_if(impl_->arrivals, [&](auto& x) { return x.second.user_id == c->user_id; });
+    }
     audit(c->username, "changed their password");
     reply(res, 200, {{"ok", true}});
   });
@@ -120,12 +124,19 @@ void FriendServer::routes() {
     Stmt dv(d.raw(), "SELECT fingerprint,created_ms,expires_ms FROM devices WHERE user_id=? AND revoked=0 ORDER BY created_ms");
     dv.bind(1, c->user_id);
     while (dv.step()) pcs.push_back({{"this_pc", dv.str(0) == c->fingerprint}, {"added_utc", utc_iso(dv.i64(1))}, {"expires_utc", utc_iso(dv.i64(2))}});
+    json arrivals = json::array();
+    {
+      std::lock_guard ak(impl_->arrive_mu);
+      for (auto& [t, a] : impl_->arrivals)
+        if (a.user_id == c->user_id && !a.yes && !a.no && now_ms() - a.at <= kArrivalMs)
+          arrivals.push_back({{"id", a.id}, {"pc", a.pc}, {"check", a.check}, {"asked_utc", utc_iso(a.at)}});
+    }
     const bool lead = c->role == "owner";
     reply(res, 200, {{"username", c->username}, {"name", c->name}, {"role", c->role}, {"is_admin", c->admin}, {"must_change_password", s.i64(3) != 0}, {"group", s.str(1)},
                      {"invite_code", lead ? s.str(2) : ""}, {"invite", lead && !s.str(2).empty() ? invite_line(s.str(2)) : ""},
                      {"weekly_cap_bytes", cap}, {"used_bytes", used}, {"cap_warning", used * 100 >= cap * 80},
                      {"week_resets_utc", utc_iso(week_start_ms(now_ms()) + 7 * 86400000LL)},
-                     {"retention_days", settings().retention_days}, {"pcs", pcs},
+                     {"retention_days", settings().retention_days}, {"pcs", pcs}, {"arrivals", arrivals},
                      {"server", build_to_json(this_build())}});
   });
 
@@ -147,6 +158,26 @@ void FriendServer::routes() {
     auto line = device_line(c->username, &err, c->username);
     if (!line) return error(res, 400, err);
     reply(res, 201, {{"line", *line}, {"hours", 24}});
+  });
+
+  // A new PC signed in as you: is that you? Only a PC of the same person can say so.
+  http.Post("/api/arrivals", [this](const httplib::Request& req, httplib::Response& res) {
+    auto c = auth(req, res, false);
+    if (!c) return;
+    auto b = body_json(req);
+    if (!b || !b->contains("yes")) return error(res, 400, "bad request");
+    const bool ok = yes(*b, "yes");
+    {
+      std::lock_guard lk(impl_->arrive_mu);
+      auto it = std::find_if(impl_->arrivals.begin(), impl_->arrivals.end(), [&](auto& x) {
+        return x.second.user_id == c->user_id && x.second.id == text(*b, "id", 40) && !x.second.yes && !x.second.no && now_ms() - x.second.at <= kArrivalMs;
+      });
+      if (it == impl_->arrivals.end()) return error(res, 404, "that PC isn't waiting any more. Sign in on it again", "too_late");
+      (ok ? it->second.yes : it->second.no) = true;
+    }
+    audit(c->username, ok ? "said yes to a new PC of theirs" : "said no to a new PC");
+    changed();
+    reply(res, 200, {{"ok", true}});
   });
 
   http.Post("/api/groups/join", [this, &d](const httplib::Request& req, httplib::Response& res) {

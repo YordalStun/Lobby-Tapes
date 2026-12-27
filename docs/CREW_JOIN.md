@@ -25,6 +25,12 @@ A whole chat message with the line somewhere in it is fine too.
 | `crew`: joining | Copy invite on the Crew page | Name, user name, password |
 | `device`: another PC of someone in the crew | Admin › People, or You › Add another PC | Password only |
 
+## In the crew already, on another PC
+The crew's own invite works too. The join form has a small **Sign in** link at the bottom: user name (or the name the crew sees) and
+password. That isn't enough by itself, because everyone in the crew has the invite: a PC of theirs that's in has to say yes within
+15 minutes. Both show the same four digits. `JoinDoor::again` asks, `JoinDoor::wait_for_yes` waits; the server keeps it in memory only.
+A crew that's full still lets its own people in. The other PC is gone: a `device` line from the owner.
+
 ## What the screens call
 All of it is in `client/src/server_link.h`. Never call it from the window's own thread, it waits for the network.
 

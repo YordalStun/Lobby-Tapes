@@ -323,6 +323,7 @@ class LibraryWindow {
   std::wstring game_title(const std::string& game_id) const;
   void choose_audio(D2D1_RECT_F at);
   void measure_tracks();
+  void finish_deleting();
   void click(Canvas& c, float x, float y);
   void go(Page p);
   void scroll(float dy);

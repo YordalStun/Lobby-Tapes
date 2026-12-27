@@ -196,7 +196,7 @@ The user picks the archive codec and quality in settings:
 An account can already have several PCs (**Crew › You › Add another PC**), but the server keeps one status per person, so two PCs that are both on overwrite each other every 30 seconds. Do the first two first.
 
 - [ ] **A status for each PC, shown as one person.** `presence` gets a row per device instead of per user. The most active PC wins: in game, then in queue, then idle. Offline only when every PC is off.
-- [ ] **"Are you new, or is this another PC of yours?"** when joining with the crew invite. Another PC: sign in with the existing user name and password, then approve it on a PC that is already in. No second user is made. Decide what happens when the first PC is gone (today: `gl_server --new-device NAME`).
+- [x] **Signing in with the crew's invite on another PC.** The join form has a small **Sign in** link at the bottom: existing user name and password, then a yes on a PC that is already in (both show the same number). No second user is made. First PC gone: the owner makes a line under Admin › People, or `gl_server --new-device NAME` for the owner.
 - [ ] **Clip requests go to the PC that has the recording.** If that PC is off, the crew sees "waiting for their other PC". Check first what happens today when a request reaches a PC without the recording.
 - [ ] **A list of your PCs** with names you choose ("Gaming PC", "Laptop"), last seen, and Remove.
 - [ ] **Merge two users who are the same person** (owner only), keeping matches, clips and requests.

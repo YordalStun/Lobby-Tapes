@@ -1,8 +1,10 @@
 #include "matches.h"
 #include <windows.h>
 #include <shellapi.h>
+#include <restartmanager.h>
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <set>
 #include "gl/log.h"
 #include "gl/session.h"
@@ -11,6 +13,7 @@ namespace gl {
 namespace {
 // Names nothing else in the app looks at. The match's own name follows.
 constexpr const wchar_t* kArriving = L".moving-";   // in the archive: a copy that isn't whole yet
+constexpr const wchar_t* kDeleted = L".deleted";   // a note in a match's folder: deleted, but something still had it open
 constexpr const wchar_t* kLeaving = L".leaving-";   // in the recordings: its copy is whole, it can go
 
 struct FileMark {
@@ -68,7 +71,7 @@ std::vector<fs::path> match_dirs(const MatchFolders& folders) {
     for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
       std::error_code one;
       const auto name = it->path().filename().wstring();
-      if (name.starts_with(L".") || !it->is_directory(one) || !fs::exists(it->path() / L"session.json", one)) continue;
+      if (name.starts_with(L".") || !it->is_directory(one) || !fs::exists(it->path() / L"session.json", one) || fs::exists(it->path() / kDeleted, one)) continue;
       if (seen.insert(name).second) out.push_back(it->path());
     }
   }
@@ -149,6 +152,71 @@ bool recycle_match(const fs::path& dir, void* window, int wait_ms) {
     }
     Sleep(50);
   }
+}
+
+std::wstring who_has(const fs::path& dir) {
+  Marks files;
+  if (!marks_of(dir, &files) || files.empty()) return {};
+  std::vector<std::wstring> paths;
+  for (auto& [file, mark] : files) if (paths.size() < 200) paths.push_back((dir / file).wstring());
+  std::vector<LPCWSTR> names;
+  for (auto& p : paths) names.push_back(p.c_str());
+  DWORD session = 0;
+  WCHAR key[CCH_RM_SESSION_KEY + 1] = {};
+  if (RmStartSession(&session, 0, key) != ERROR_SUCCESS) return {};
+  std::wstring out;
+  if (RmRegisterResources(session, (UINT)names.size(), names.data(), 0, nullptr, 0, nullptr) == ERROR_SUCCESS) {
+    std::vector<RM_PROCESS_INFO> who(16);
+    UINT need = 0, n = (UINT)who.size();
+    DWORD why = 0;
+    DWORD r = RmGetList(session, &need, &n, who.data(), &why);
+    if (r == ERROR_MORE_DATA) {
+      who.resize(need + 4);
+      n = (UINT)who.size();
+      r = RmGetList(session, &need, &n, who.data(), &why);
+    }
+    if (r == ERROR_SUCCESS)
+      for (UINT i = 0; i < n; ++i) {
+        const std::wstring name = who[i].Process.dwProcessId == GetCurrentProcessId() ? L"Lobby Tapes" : who[i].strAppName;
+        if (!name.empty() && out.find(name) == std::wstring::npos) out += (out.empty() ? L"" : L", ") + name;
+      }
+  }
+  RmEndSession(session);
+  return out;
+}
+
+bool delete_match(const fs::path& dir, void* window, bool* later) {
+  *later = false;
+  if (recycle_match(dir, window, 1500)) return true;
+  const std::wstring who = who_has(dir);
+  log_warn("storage: {} is still open in: {}", narrow(dir.filename().wstring()), who.empty() ? "(Windows doesn't say)" : narrow(who));
+  if (!atomic_write(dir / kDeleted, "deleted in Lobby Tapes, its files go when nothing has them open any more\n")) return false;
+  *later = true;
+  return true;
+}
+
+int finish_deletes(const MatchFolders& folders) {
+  static std::mutex one_at_a_time;
+  std::lock_guard lk(one_at_a_time);
+  int left = 0;
+  for (auto& folder : folders) {
+    if (folder.empty()) continue;
+    std::vector<fs::path> dirs;
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+      std::error_code one;
+      if (it->is_directory(one) && fs::exists(it->path() / kDeleted, one)) dirs.push_back(it->path());
+    }
+    for (auto& d : dirs) {
+      Marks files;
+      if (marks_of(d, &files) && in_use(d, files)) { ++left; continue; }
+      // Without the note, or someone who puts it back from the Recycle Bin would never see it again.
+      fs::remove(d / kDeleted, ec);
+      if (recycle_match(d, nullptr, 0)) log_info("storage: {} is in the Recycle Bin now", narrow(d.filename().wstring()));
+      else ++left, atomic_write(d / kDeleted, "deleted\n");
+    }
+  }
+  return left;
 }
 
 void finish_moves(const fs::path& recordings, const fs::path& archive) {

@@ -1,7 +1,9 @@
 #pragma once
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
+#include <nlohmann/json.hpp>
 #include <vector>
 #include "gl/invite.h"
 #include "gl/util.h"
@@ -92,9 +94,16 @@ class JoinDoor {
   // On success this PC is part of the crew and signed in. `why` is the server's
   // short reason ("username_taken", ...), to point at the right box.
   bool join(const JoinForm& f, std::string* why, std::string* err);
+  // In the crew already, and this is another PC: sign in with the crew's own invite. Then a PC of yours that's in
+  // has to say yes. Both show `check`, so you know it's about this one.
+  struct Ticket { std::string ticket, check, username; };
+  bool again(const std::string& user, const std::string& password, Ticket* out, std::string* why, std::string* err);
+  // Asks every few seconds until there's an answer, for 15 minutes at most. True: this PC is in and signed in.
+  bool wait_for_yes(const Ticket& t, const std::string& password, const std::atomic<bool>& stop, std::string* err);
 
  private:
   bool knock(std::string* err);
+  bool come_in(const nlohmann::json& reply, const std::string& user, const std::string& password, std::string* err);
   ServerApi::Reply send(const std::string& method, const std::string& path, const std::string& body);
   Invite inv_;
   std::optional<LanRoute> near_;  // it was found on this network instead

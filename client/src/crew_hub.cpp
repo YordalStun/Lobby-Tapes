@@ -211,6 +211,10 @@ void CrewHub::take(CrewData d) {
   } else {
     data_ = std::move(d);
   }
+  // Someone is sitting at that PC and waiting: this can't wait.
+  if (data_.ok && on_notify)
+    for (auto& a : data_.arrivals)
+      if (told_arrivals_.insert(a.id).second) on_notify(L"Is this you?", L"Someone signed in as you on " + (a.pc.empty() ? L"a new PC" : widen(a.pc)) + L". Open Crew to say yes or no.");
   // Tell you once about each new thing. Not while you're playing: it waits.
   if (data_.ok && !in_game_ && on_notify) {
     std::vector<const CrewRequest*> asked;

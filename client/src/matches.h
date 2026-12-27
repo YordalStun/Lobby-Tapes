@@ -26,6 +26,18 @@ bool move_match(const fs::path& dir, const fs::path& folder, const std::function
 // waits for that, `wait_ms` at most. false: it's still where it was.
 bool recycle_match(const fs::path& dir, void* window, int wait_ms = 5000);
 
+// Which programs have a file of this match open, in words: "Lobby Tapes, Discord". Empty if Windows doesn't know.
+std::wstring who_has(const fs::path& dir);
+
+// Deletes a match, whatever is still holding on to it. From now on it's gone for the whole app (match_dirs leaves
+// it out). Its files go to the Recycle Bin at once if they can. Else true comes back with `later` set, and
+// finish_deletes does it. false: nothing changed.
+bool delete_match(const fs::path& dir, void* window, bool* later);
+
+// Tries again for the ones that were still held. Returns how many are left. Also run when the app starts,
+// before anything can have opened them.
+int finish_deletes(const MatchFolders& folders);
+
 // Cleans up after a move that a power cut or crash broke off.
 void finish_moves(const fs::path& recordings, const fs::path& archive);
 

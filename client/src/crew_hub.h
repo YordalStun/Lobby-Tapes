@@ -100,6 +100,7 @@ class CrewHub {
   bool loaded_ = false, refreshing_ = false, again_ = false, demo_ = false;
   std::map<std::string, nlohmann::json> pages_;
   std::set<int64_t> told_asked_, told_ready_;             // requests already announced
+  std::set<std::string> told_arrivals_;
   TransferBoard board_;
 
   struct Want { CrewVideo v; std::vector<std::function<void()>> then; };

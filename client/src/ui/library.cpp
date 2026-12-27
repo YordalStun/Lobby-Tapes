@@ -702,6 +702,7 @@ void LibraryWindow::place_player() {
 void LibraryWindow::delete_match() {
   const Entry* e = match();
   if (!e) return;
+  if (e->s.state == SessionState::Recording) return toast(L"This one is still being recorded.");
   auto msg = std::format(L"Delete this {} recording from {}?\n\nIt goes to the Recycle Bin ({}), so you can still get it back.",
                          w(e->s.game_name), when(e->s), gb(e->bytes));
   if (MessageBoxW(hwnd_, msg.c_str(), L"Lobby Tapes", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
@@ -718,19 +719,32 @@ void LibraryWindow::delete_match() {
   const bool stopped = t && t->state != Transfer::Done && t->state != Transfer::Failed;
   if (stopped) hub_->cancel(sending);
   const HCURSOR was = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-  const bool gone = recycle_match(e->folder, hwnd_);
+  bool later = false;
+  const bool gone = gl::delete_match(e->folder, hwnd_, &later);
   SetCursor(was);
   if (!gone) {
     if (stopped) hub_->transfers().forget_cancel(sending);  // it stays, so the crew may have it after all
-    MessageBoxW(hwnd_, L"Couldn't move it to the Recycle Bin, because something still has it open.\n\n"
-                       L"Lobby Tapes may be saving a clip of it or sending it to your crew: try again when that's done. "
-                       L"Or it's open in another program.", L"Lobby Tapes", MB_ICONWARNING);
+    MessageBoxW(hwnd_, L"Couldn't delete it: Lobby Tapes isn't allowed to change that folder.", L"Lobby Tapes", MB_ICONWARNING);
     return;
   }
   if (stopped) hub_->transfers().remove(sending);
-  log_info("library: deleted {} (to the Recycle Bin)", id);
+  log_info("library: deleted {} ({})", id, later ? "its files follow" : "to the Recycle Bin");
+  if (later) finish_deleting();
   go(Page::Game);
   refresh();
+  if (later) toast(L"Deleted. Its files go to the Recycle Bin as soon as nothing uses them any more.");
+}
+
+// Something still had a deleted match open: keep trying for a while. What's left then goes when the app starts next time.
+void LibraryWindow::finish_deleting() {
+  background([folders = MatchFolders{fs::path(root_), fs::path(archive_)}] {
+    guarded("deleting", [&] {
+      CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      for (int i = 0; i < 200 && finish_deletes(folders) > 0; ++i) Sleep(3000);
+      CoUninitialize();
+      return true;
+    });
+  });
 }
 
 int64_t LibraryWindow::time_at(float x) const {

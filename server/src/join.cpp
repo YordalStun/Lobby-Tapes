@@ -5,6 +5,9 @@
 //                       it sends anything of its own.
 //   POST /join/lookup   {code} -> what the code is for
 //   POST /join          {code, ...} -> this PC's own certificate, as in a setup file
+//   POST /join/again    {code, username, password} -> a ticket: someone who's in already, on a new PC.
+//                       The invite and a password aren't enough: a PC of theirs that's in has to say yes
+//   POST /join/wait     {ticket} -> still waiting, no, or this PC's certificate
 //
 // Wrong codes and passwords count towards the same lockout as wrong sign-ins.
 #include "impl.h"
@@ -26,7 +29,7 @@ void FriendServer::join_routes() {
   // Runs before any of a request's body is read.
   http.set_pre_routing_handler([this](const httplib::Request& req, httplib::Response& res) {
     using H = httplib::Server::HandlerResponse;
-    const bool join = req.path == "/join" || req.path == "/join/lookup" || req.path == "/join/hello";
+    const bool join = req.path == "/join" || req.path == "/join/lookup" || req.path == "/join/hello" || req.path == "/join/again" || req.path == "/join/wait";
     if (join) {
       const auto len = req.get_header_value_u64("Content-Length");
       if (req.method == "GET" || (req.method == "POST" && req.has_header("Content-Length") && !req.has_header("Transfer-Encoding") && len <= kMaxJoinBody)) return H::Unhandled;
@@ -103,6 +106,66 @@ void FriendServer::join_routes() {
       out["crew"] = s.step() ? s.str(0) : "";  // only a server set up on the console has one already
     }
     reply(res, 200, out);
+  });
+
+  // The same person on another PC, with the crew's own invite.
+  http.Post("/join/again", [this, &d, find](const httplib::Request& req, httplib::Response& res) {
+    const std::string src = "join:" + req.remote_addr;
+    if (locked_out(src)) return error(res, 429, kLocked, "locked");
+    auto b = body_json(req);
+    auto f = b ? find(text(*b, "code", 40)) : std::nullopt;
+    if (!f || f->kind != "crew") { note_failure(src); return error(res, 404, kWrongCode, "wrong_code"); }
+    const std::string who = trim(text(*b, "username", 80));
+    Impl::Arrival a;
+    std::string hash;
+    {
+      std::lock_guard lk(d.mutex());
+      // The user name, or else the name the crew sees: the first setup makes user names by itself.
+      for (const char* by : {"username=?", "display_name=? COLLATE NOCASE"}) {
+        Stmt s(d.raw(), std::string("SELECT id,username,pass_hash FROM users WHERE group_id=? AND ") + by);
+        s.bind(1, f->group_id).bind(2, who);
+        if (s.step()) { a.user_id = s.i64(0); a.username = s.str(1); hash = s.str(2); break; }
+      }
+    }
+    // Nobody by that name takes as long and sounds the same as a wrong password.
+    static const std::string nobody = crypto::hash_password(crypto::random_token(), opt_.pbkdf2_iterations);
+    const bool right = crypto::verify_password(text(*b, "password", 1000), hash.empty() ? nobody : hash);
+    if (!right || hash.empty()) { note_failure(src); return error(res, 401, "that user name or password is wrong", "wrong_password"); }
+    // Its failures stay counted: that password may be a lucky guess, only the yes says it's them.
+    const std::string ticket = crypto::random_token();
+    a.id = crypto::random_token(8);
+    a.crew = f->group;
+    a.pc = trim(text(*b, "pc", 60));
+    a.check = crypto::random_code(4, "0123456789");
+    a.at = now_ms();
+    {
+      std::lock_guard lk(impl_->arrive_mu);
+      std::erase_if(impl_->arrivals, [&](auto& x) { return x.second.user_id == a.user_id || a.at - x.second.at > kArrivalMs; });
+      impl_->arrivals[crypto::sha256_hex(ticket)] = a;
+    }
+    audit(a.username, "signed in on a new PC, which waits for a yes on one of theirs");
+    changed();
+    reply(res, 202, {{"ticket", ticket}, {"check", a.check}, {"username", a.username}, {"minutes", kArrivalMs / 60'000}});
+  });
+
+  http.Post("/join/wait", [this](const httplib::Request& req, httplib::Response& res) {
+    auto b = body_json(req);
+    Impl::Arrival a;
+    {
+      std::lock_guard lk(impl_->arrive_mu);
+      auto it = b ? impl_->arrivals.find(crypto::sha256_hex(text(*b, "ticket", 100))) : impl_->arrivals.end();
+      if (it == impl_->arrivals.end() || now_ms() - it->second.at > kArrivalMs) return error(res, 404, "nobody said yes in time. Sign in again", "too_late");
+      a = it->second;
+      if (!a.yes && !a.no) return reply(res, 200, {{"waiting", true}});
+      impl_->arrivals.erase(it);  // it works once
+    }
+    if (a.no) return error(res, 403, "your other PC said no", "said_no");
+    std::string err;
+    auto nu = issue_device(a.username, &err, a.username);
+    if (!nu) return error(res, 500, err);
+    clear_failures("join:" + req.remote_addr);
+    changed();
+    reply(res, 201, {{"username", a.username}, {"crew", a.crew}, {"setup_file", json::parse(nu->setup_json)}});
   });
 
   http.Post("/join", [this, &d, find, seats_left](const httplib::Request& req, httplib::Response& res) {

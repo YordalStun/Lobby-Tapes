@@ -390,7 +390,13 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
 
   // Finish anything a crash or power cut left behind, off the UI thread.
   ++finishing_;
-  background([this, dir = paths::recordings(cfg_)] {
+  background([this, dir = paths::recordings(cfg_), all = paths::matches(cfg_)] {
+    guarded("deleting", [&] {
+      CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      finish_deletes(all);  // what was still open when it was deleted
+      CoUninitialize();
+      return true;
+    });
     guarded("recovering sessions", [&] { recover_sessions(dir); });
     --finishing_;
     PostMessageW(hwnd_, WM_FINISHED, 0, 0);

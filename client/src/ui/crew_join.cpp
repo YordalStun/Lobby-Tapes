@@ -102,14 +102,15 @@ void CrewView::check_invite() {
     busy_ = false;
     form_error_.clear();
     info_ = *info;
-    if (info_.kind == "crew" && info_.seats_left <= 0)
-      return fail(widen(info_.crew) + L" is full right now. Ask its owner to make room, then try again.");
+    again_ = info_.kind == "crew" && info_.seats_left <= 0;  // no room for anyone new, but you may be in already
+    ticket_ = {};
+    if (again_) form_error_ = widen(info_.crew) + L" is full right now, so nobody new can join. In it already? Then sign in.";
     join_ = Join::Form;
     scroll_ = 0;
     drop_boxes();
     redraw();
     UpdateWindow(hwnd_);
-    focus(info_.kind == "device" ? "password" : info_.kind == "setup" && info_.crew.empty() ? "crew" : "name");
+    focus(again_ ? "user" : info_.kind == "device" ? "password" : info_.kind == "setup" && info_.crew.empty() ? "crew" : "name");
   });
   redraw();
 }
@@ -170,6 +171,20 @@ void CrewView::paint_join() {
   button(x + w, y, busy_ ? L"One moment\u2026" : owner ? L"Create the crew" : device ? L"Connect this PC" : L"Join " + (crew.size() > 24 ? L"the crew" : crew), Look::Main, go, true);
   enter_ = go;
   y_ = r.bottom + 14;
+  if (!owner && !device && !busy_) {
+    cv_.text(L"In this crew already?", {x_, y_, x_ + 200, y_ + 22}, 13.5f, kMuted);
+    link(x_ + cv_.text_width(L"In this crew already?", 13.5f) + 8, y_, L"Sign in", [this] {
+      again_ = true;
+      ticket_ = {};
+      form_error_.clear();
+      form_bad_.clear();
+      drop_boxes();
+      redraw();
+      UpdateWindow(hwnd_);
+      focus("user");
+    }, 13.5f);
+    y_ += 32;
+  }
   note(L"Connecting to " + widen(invite_.address()) + L". Your password is only sent there, over a secure connection, and kept encrypted on this PC.", kMuted, 12.5f);
 }
 
@@ -207,8 +222,105 @@ void CrewView::send_join() {
   redraw();
 }
 
+// ---------------------------------------------------------------- in it already: another PC, with the same invite
+
+void CrewView::stop_waiting() {
+  if (wait_stop_) *wait_stop_ = true;
+  wait_stop_.reset();
+  ticket_ = {};
+  busy_ = false;
+}
+
+void CrewView::paint_again() {
+  const bool waiting = !ticket_.check.empty();
+  link(x_, y_ - 6, L"\u2039  Back", [this] {
+    stop_waiting();
+    again_ = false;
+    if (info_.seats_left <= 0) join_ = Join::Choose;
+    form_error_.clear();
+    form_bad_.clear();
+    drop_boxes();
+    redraw();
+  });
+  y_ += 30;
+  const float in = 26, x = x_ + in, w = std::min(420.f, w_ - 2 * in);
+  if (waiting) {
+    cv_.text(L"Now say yes on your other PC", {x_, y_, x_ + w_, y_ + 40}, 26, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+    y_ += 42;
+    note(L"Open Lobby Tapes \u203a Crew on a PC that\u2019s in the crew already. It asks if this is you, within half a minute, and shows the same number.", kMuted, 14);
+    y_ += 12;
+    D2D1_RECT_F r = card(x_, y_, w_, 116);
+    cv_.stroke(r, 0xFFFFFF, 0.08f, 14);
+    cv_.text(widen(ticket_.check), {x, r.top + 18, r.right - in, r.top + 70}, 40, kCyan, 1, DWRITE_FONT_WEIGHT_BOLD);
+    cv_.text(L"Waiting for your yes\u2026 This page goes on by itself.", {x, r.top + 74, r.right - in, r.top + 98}, 13.5f, kMuted);
+    y_ = r.bottom + 14;
+    note(L"Don\u2019t have that PC any more? The owner of the crew can make a line for this one, under Admin \u203a People.", kMuted, 13);
+    return;
+  }
+  cv_.text(L"Sign in to " + widen(info_.crew), {x_, y_, x_ + w_, y_ + 40}, 26, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
+  y_ += 42;
+  note(L"Use the name and password you have already. You stay one person in the crew, with one more PC.", kMuted, 14);
+  y_ += 12;
+  const float eh = form_error_.empty() ? 0 : cv_.para_height(form_error_, w, 13.5f) + 12;
+  D2D1_RECT_F r = card(x_, y_, w_, 22 + 84 + 84 + eh + 54);
+  cv_.stroke(r, 0xFFFFFF, 0.08f, 14);
+  float y = r.top + 20;
+  labelled_box("user", x, y, w, L"User name", L"Or the name your crew sees", false, L"", 32);
+  y += 84;
+  labelled_box("password", x, y, w, L"Password", L"", true);
+  y += 80;
+  y += form_note(x, y, w);
+  Click go = busy_ ? Click{} : Click([this] { send_again(); });
+  button(x, y, busy_ ? L"Signing in\u2026" : L"Sign in", Look::Main, go);
+  enter_ = go;
+  y_ = r.bottom + 14;
+  note(L"Forgotten it? The owner of the crew can give you a new one under Admin \u203a People.", kMuted, 13);
+}
+
+void CrewView::send_again() {
+  const std::string user = trim(narrow(typed("user"))), pw = narrow(typed("password"));
+  if (user.empty()) return fail(L"Type your user name.", "user");
+  if (pw.empty()) return fail(L"Type your password.", "password");
+  busy_ = true;
+  form_error_.clear();
+  auto door = std::make_shared<JoinDoor>(invite_);
+  auto t = std::make_shared<JoinDoor::Ticket>();
+  auto stop = wait_stop_ = std::make_shared<std::atomic<bool>>(false);
+  hub_->run([=] {
+    CrewHub::Answer a;
+    std::string why;
+    a.ok = door->again(user, pw, t.get(), &why, &a.error);
+    return a;
+  }, [=, this](const CrewHub::Answer& a) {
+    if (*stop) return;  // you went back meanwhile
+    if (!a.ok) return fail(widen(a.error), "password");
+    busy_ = false;
+    ticket_ = *t;
+    drop_boxes();
+    redraw();
+    hub_->run([=] {
+      CrewHub::Answer b;
+      b.ok = door->wait_for_yes(*t, pw, *stop, &b.error);
+      return b;
+    }, [=, this](const CrewHub::Answer& b) {
+      if (b.ok) { stop_waiting(); return connected(L"You\u2019re in!"); }
+      if (*stop) return;
+      stop_waiting();
+      fail(widen(b.error));
+    });
+  });
+  redraw();
+}
+
+void CrewView::demo_again(const std::string& check) {
+  again_ = true;
+  ticket_ = {"", check, "nova"};
+  drop_boxes();
+  redraw();
+}
+
 void CrewView::connected(const std::wstring& said) {
-  busy_ = replacing_ = false;
+  busy_ = replacing_ = again_ = false;
   join_ = Join::Choose;
   form_error_.clear();
   form_bad_.clear();
@@ -296,7 +408,8 @@ void CrewView::paint_new_password() {
 }
 
 void CrewView::demo_connect(const JoinInfo* info) {
-  replacing_ = false;
+  replacing_ = again_ = false;
+  ticket_ = {};
   form_error_.clear();
   drop_boxes();
   scroll_ = 0;

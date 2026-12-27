@@ -98,7 +98,7 @@ target_link_options(LobbyTapes PRIVATE -municode)
 target_link_libraries(LobbyTapes PRIVATE gl_common gl_ffmpeg
   d3d11 dxgi d2d1 dxguid dwrite windowscodecs runtimeobject
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
-  winhttp bcrypt ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 iphlpapi ws2_32)
+  winhttp bcrypt ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 iphlpapi ws2_32 rstrtmgr)
 
 # The add-on for Euro Truck Simulator 2 (see truck/plugin.cpp). It's on its own: the game loads it.
 add_library(LobbyTapesTruck MODULE truck/plugin.cpp)

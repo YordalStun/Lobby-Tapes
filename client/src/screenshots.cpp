@@ -571,6 +571,11 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     crew.set_lan({false, true, 0, 0});
     saved += shoot(lib.hwnd(), out / L"c7-crew-lan-mode-elsewhere.png");
     crew.set_lan({});
+    // The other side of that: a new PC wants in.
+    CrewData asked = hub.data();
+    asked.arrivals.push_back({"1", "LAPTOP", "4821", ""});
+    hub.set_demo(asked, {});
+    saved += shoot(lib.hwnd(), out / L"c8-crew-new-pc.png");
     // Before joining: the two ways to connect, then the form behind an invite.
     CrewData none;
     hub.set_demo(none, {});
@@ -579,6 +584,10 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     const JoinInfo inv = demo_invite();
     crew.demo_connect(&inv);
     saved += shoot(lib.hwnd(), out / L"j2-join.png");
+    crew.demo_again("");
+    saved += shoot(lib.hwnd(), out / L"j2b-sign-in-again.png");
+    crew.demo_again("4821");
+    saved += shoot(lib.hwnd(), out / L"j2c-waiting-for-yes.png");
     JoinInfo own;
     own.kind = "setup";
     crew.demo_connect(&own);

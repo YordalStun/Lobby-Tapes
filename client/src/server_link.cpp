@@ -564,14 +564,53 @@ bool JoinDoor::join(const JoinForm& f, std::string* why, std::string* err) {
     *err = sentence(reply_error(r));
     return false;
   }
+  return come_in(j, f.username, f.password, err);
+}
+
+bool JoinDoor::come_in(const json& j, const std::string& user, const std::string& password, std::string* err) {
   if (!j.contains("setup_file") || !j["setup_file"].is_object()) { *err = "The server's answer made no sense. Is it up to date?"; return false; }
   // The address that just worked for you is the one to keep, whatever the server calls itself.
   if (!store_setup(j["setup_file"], inv_.url(), err)) return false;
   ServerApi api;
   if (!api.open(err)) return false;
-  if (!api.login(j.value("username", f.username), f.password, nullptr, err)) { *err = "You're in, but signing in failed: " + *err; return false; }
+  if (!api.login(j.value("username", user), password, nullptr, err)) { *err = "You're in, but signing in failed: " + *err; return false; }
   log_info("joined Crew Clips");
   return true;
+}
+
+bool JoinDoor::again(const std::string& user, const std::string& password, Ticket* out, std::string* why, std::string* err) {
+  why->clear();
+  if (!knock(err)) return false;
+  wchar_t pc[MAX_COMPUTERNAME_LENGTH + 1] = {};
+  DWORD n = MAX_COMPUTERNAME_LENGTH + 1;
+  GetComputerNameW(pc, &n);
+  auto r = send("POST", "/join/again", json{{"code", inv_.code}, {"username", user}, {"password", password}, {"pc", narrow(pc)}}.dump(-1, ' ', false, json::error_handler_t::replace));
+  auto j = parse_object(r.body);
+  auto str = [&](const char* k) { auto it = j.find(k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); };
+  if (r.status != 202) {
+    *why = str("why");
+    // A server from before this turns away every address it doesn't know.
+    if (*why == "no_certificate") *err = "Your crew's server needs an update before you can sign in here. Until then: on your other PC, open Crew, You, Add another PC, and paste that line here.";
+    else *err = sentence(reply_error(r));
+    return false;
+  }
+  *out = {str("ticket"), str("check"), str("username")};
+  if (out->ticket.empty()) { *err = "The server's answer made no sense. Is it up to date?"; return false; }
+  return true;
+}
+
+bool JoinDoor::wait_for_yes(const Ticket& t, const std::string& password, const std::atomic<bool>& stop, std::string* err) {
+  const auto until = GetTickCount64() + 16 * 60'000;
+  while (GetTickCount64() < until) {
+    for (int i = 0; i < 20 && !stop; ++i) Sleep(200);
+    if (stop) { err->clear(); return false; }
+    auto r = send("POST", "/join/wait", json{{"ticket", t.ticket}}.dump());
+    if (r.status == 201) return come_in(parse_object(r.body), t.username, password, err);
+    if (r.status == 403 || r.status == 404 || r.status == 500) { *err = sentence(reply_error(r)); return false; }
+    // Still waiting, or the line dropped for a moment: ask again.
+  }
+  *err = "Nobody said yes in time. Sign in again.";
+  return false;
 }
 
 }  // namespace gl

@@ -5,6 +5,11 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Deleting a match always works now. If something still has the video open, it's gone from the Library at once and its files follow by themselves.
+- Another PC of yours? Paste your crew's invite, press Sign in at the bottom, and say yes on the PC that's in already. You stay one person in the crew. The crew's server needs this version too.
+
+## Build 267
+
 - Lobby Tapes looks like its name now: a worn cassette is the logo everywhere, and the app opens with it dropping onto the forest floor.
 - The first setup has a new opening in 4K: a tape falls into the moss, and from there the walk through the forest begins. See it again in Settings, About, First setup.
 - No internet stops nobody any more: the setup opens the version you already have, and the app says in one line that you're offline. Recording works as always.

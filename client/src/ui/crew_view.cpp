@@ -267,7 +267,7 @@ void CrewView::paint() {
     w_ = std::min(W - 2 * kPad, 860.f);
     x_ = (W - w_) / 2;
     y_ = 34 - scroll_;
-    if (!d.configured || replacing_) join_ == Join::Choose ? paint_connect() : paint_join();
+    if (!d.configured || replacing_) join_ == Join::Choose ? paint_connect() : again_ ? paint_again() : paint_join();
     else if (!d.signed_in) paint_sign_in();
     else paint_new_password();
   } else {
@@ -281,6 +281,7 @@ void CrewView::paint() {
       button(r.right - 12, r.top + 8, hub_->refreshing() ? L"Trying\u2026" : L"Try again", Look::Plain, [this] { hub_->refresh(); }, true);
       y_ += 64;
     }
+    arrival_cards();
     switch (page_) {
       case Page::Crew: asking_ ? paint_ask() : paint_crew(); break;
       case Page::Clips: picking_ ? paint_pick() : asking_ ? paint_ask() : paint_clips(); break;

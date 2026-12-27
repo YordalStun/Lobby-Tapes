@@ -57,6 +57,8 @@ struct CrewPlayed {
 };
 std::vector<CrewPlayed> read_played(const nlohmann::json& body);
 struct CrewPc { bool this_pc = false; std::string added_utc, expires_utc; };
+// A new PC that signed in as you, waiting for your yes.
+struct CrewArrival { std::string id, pc, check, asked_utc; };
 struct CrewData {
   bool ok = false;
   bool configured = false;        // this PC has joined a crew
@@ -69,6 +71,7 @@ struct CrewData {
   int64_t cap_bytes = 0, used_bytes = 0;
   int retention_days = 7;
   std::vector<CrewPc> pcs;
+  std::vector<CrewArrival> arrivals;
   std::vector<CrewMember> members;
   std::vector<CrewVideo> videos;
   std::vector<CrewRequest> requests;

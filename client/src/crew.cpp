@@ -96,6 +96,7 @@ CrewData fetch_crew() {
   d.group = jstr(mj, "group");
   if (auto n = jint(mj, "retention_days")) d.retention_days = (int)n;
   for (auto& p : jlist(mj, "pcs")) d.pcs.push_back({jbool(p, "this_pc"), jstr(p, "added_utc"), jstr(p, "expires_utc")});
+  for (auto& a : jlist(mj, "arrivals")) d.arrivals.push_back({jstr(a, "id"), jstr(a, "pc"), jstr(a, "check"), jstr(a, "asked_utc")});
 
   auto g = api.call("GET", "/api/group");
   if (g.status != 200) {

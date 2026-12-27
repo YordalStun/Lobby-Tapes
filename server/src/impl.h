@@ -55,11 +55,17 @@ struct FriendServer::Impl {
   std::mutex lan_mu;  // switching it on and off, one at a time
   std::unique_ptr<Gate> gate;
   LanDoor lan;
+  // Someone who's in already, on a PC that isn't yet: right password, waiting for a yes on a PC that is. In memory: a restart
+  // of the server only means asking again.
+  struct Arrival { std::string id, username, crew, pc, check; int64_t user_id = 0, at = 0; bool yes = false, no = false; };
+  std::mutex arrive_mu;
+  std::map<std::string, Arrival> arrivals;  // by the hash of the ticket that PC holds
   struct Link { std::string over; int64_t mbps = 0; };
   std::map<int64_t, Link> links;  // user -> how their PC reaches this server in LAN Mode; behind the database's lock
 };
 
 inline int64_t now_ms() { return unix_ms(); }
+constexpr int64_t kArrivalMs = 15 * 60'000;  // how long a new PC can wait for its yes
 
 inline void reply(httplib::Response& res, int status, const json& body) {
   res.status = status;

@@ -62,6 +62,26 @@ void CrewView::lan_card() {
            DWRITE_TEXT_ALIGNMENT_TRAILING);
 }
 
+void CrewView::arrival_cards() {
+  for (auto& a : hub_->data().arrivals) {
+    D2D1_RECT_F r = card(x_, y_, w_, 92, kGold);
+    const std::wstring pc = a.pc.empty() ? L"a new PC" : widen(a.pc);
+    const float tr = r.right - 230;
+    cv_.text(L"Is this you, on " + pc + L"?", {r.left + 20, r.top + 13, tr, r.top + 37}, 16, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    cv_.text(L"It should show the number " + widen(a.check) + L". Only say yes if it does.", {r.left + 20, r.top + 39, tr, r.top + 59}, 13.5f, kText);
+    cv_.text(L"Not you? Say no, and change your password under You.", {r.left + 20, r.top + 61, tr, r.top + 80}, 12.5f, kMuted);
+    auto say = [this, id = a.id](bool yes) {
+      hub_->call("POST", "/api/arrivals", json{{"id", id}, {"yes", yes}}, [this, yes](const CrewHub::Answer& b) {
+        toast(!b.ok ? widen(b.error) : yes ? L"Done. That PC is in within a few seconds." : L"Kept out. Change your password if that wasn\u2019t you.");
+        hub_->refresh();
+      });
+    };
+    const float bw = button(r.right - 18, r.top + 30, L"Yes, it\u2019s me", Look::Main, [say] { say(true); }, true);
+    button(r.right - 18 - bw - 10, r.top + 30, L"No", Look::Plain, [say] { say(false); }, true);
+    y_ = r.bottom + 16;
+  }
+}
+
 void CrewView::paint_crew() {
   const auto& d = hub_->data();
   const auto online = (size_t)std::count_if(d.members.begin(), d.members.end(), [](auto& m) { return m.state != "offline"; });

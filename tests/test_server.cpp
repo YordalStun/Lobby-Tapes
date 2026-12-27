@@ -513,6 +513,55 @@ TEST("server: without a certificate only the join door opens, and it locks") {
   CHECK_EQ(door.post("/join", {{"code", code_of(*e.srv->setup_line(&err))}, {"username", "sam"}, {"password", "long-enough"}, {"crew_name", "x"}}).first, 429);  // even the right one
 }
 
+TEST("server: someone who's in already signs in on a new PC with the crew's invite, once a PC of theirs says yes") {
+  Crew k;
+  Door door(k.e);
+  const std::string code = code_of(k.invite);
+  const json me = {{"code", code}, {"username", "alex"}, {"password", "alexs-password"}, {"pc", "LAPTOP"}};
+  auto with = [&](const char* key, const json& v) { json x = me; x[key] = v; return x; };
+  auto waiting = [](Client& c) { return body(c.get("/api/me"))["arrivals"]; };
+  CHECK_EQ(door.post("/join/again", with("password", "wrong-password")).first, 401);
+  CHECK_EQ(door.post("/join/again", with("username", "nobody")).first, 401);  // sounds the same
+  CHECK_EQ(waiting(*k.alex).size(), size_t(0));
+
+  auto [s, a] = door.post("/join/again", me);
+  CHECK_EQ(s, 202);
+  CHECK(!a.contains("setup_file"));
+  const json ticket = {{"ticket", a["ticket"]}};
+  auto [ws, w] = door.post("/join/wait", ticket);
+  CHECK(ws == 200 && w["waiting"] == true && !w.contains("setup_file"));  // the password alone isn't enough
+  CHECK_EQ(waiting(*k.sam).size(), size_t(0));                             // not even the owner sees or answers it
+  const auto seen = waiting(*k.alex);
+  CHECK_EQ(seen.size(), size_t(1));
+  CHECK_EQ(seen[0]["check"], a["check"]);
+  CHECK_EQ(seen[0]["pc"].get<std::string>(), std::string("LAPTOP"));
+  CHECK(seen.dump().find(a["ticket"].get<std::string>()) == std::string::npos);
+  CHECK_EQ(k.sam->post("/api/arrivals", {{"id", seen[0]["id"]}, {"yes", true}})->status, 404);
+  CHECK_EQ(door.post("/join/wait", ticket).first, 200);
+  CHECK_EQ(k.alex->post("/api/arrivals", {{"id", seen[0]["id"]}, {"yes", true}})->status, 200);
+  auto [js, j] = door.post("/join/wait", ticket);
+  CHECK_EQ(js, 201);
+  CHECK_EQ(door.post("/join/wait", ticket).first, 404);  // works once
+  auto kc = unpack(j["setup_file"]);
+  Client laptop(k.e, &kc);
+  CHECK_EQ(laptop.login("alex", "alexs-password", "pc-laptop"), 200);
+  CHECK_EQ(body(laptop.get("/api/group"))["members"].size(), size_t(2));  // the same person, not a third
+  CHECK_EQ(k.alex->get("/api/me")->status, 200);
+  CHECK_EQ(waiting(*k.alex).size(), size_t(0));
+
+  // The name the crew sees works too. And no means no.
+  auto [ns, n] = door.post("/join/again", with("username", "Alexa \xF0\x9F\xA6\x89"));
+  CHECK_EQ(ns, 202);
+  CHECK_EQ(laptop.post("/api/arrivals", {{"id", waiting(laptop)[0]["id"]}, {"yes", false}})->status, 200);
+  CHECK_EQ(door.post("/join/wait", {{"ticket", n["ticket"]}}).first, 403);
+  CHECK_EQ(door.post("/join/wait", {{"ticket", "made-up"}}).first, 404);
+  // A new password ends what was waiting with the old one.
+  auto [os, o] = door.post("/join/again", me);
+  CHECK_EQ(os, 202);
+  CHECK_EQ(k.alex->post("/api/password", {{"old_password", "alexs-password"}, {"new_password", "alexs-new-one"}})->status, 200);
+  CHECK_EQ(door.post("/join/wait", {{"ticket", o["ticket"]}}).first, 404);
+}
+
 TEST("server: a new PC with a one-time code, blocked PCs, removed people") {
   Crew k;
   Door door(k.e);

@@ -623,6 +623,17 @@ void check_moves(const fs::path& where, Report& rep) {
   ok = !recycle_match(last, nullptr, 200) && whole(arch);
   CloseHandle(h);
   rep.check(ok, "a match that's in use isn't deleted, not even half");
+  // For the app it's gone at once, also when it's held for longer. Its files follow.
+  const fs::path second = arch / L"2026-01-03_2000_lol";
+  fs::copy(last, second, fs::copy_options::recursive, ec);
+  h = CreateFileW((second / L"recording.mp4").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  const std::wstring who = who_has(second);
+  rep.check(who == L"Lobby Tapes", "says which program has a match open: " + narrow(who));
+  bool after = false;
+  ok = delete_match(second, nullptr, &after) && after && match_dirs(both).size() == 1 && fs::exists(second / L"recording.mp4", ec);
+  rep.check(ok && finish_deletes(both) == 1, "a match that's in use is gone from the Library at once");
+  CloseHandle(h);
+  rep.check(finish_deletes(both) == 0 && !fs::exists(second, ec) && whole(arch), "and its files go when nothing has them open, and only its own");
   h = hold();
   std::thread later([h] { Sleep(400); CloseHandle(h); });
   ok = recycle_match(last, nullptr, 5000) && !fs::exists(last, ec) && alone(arch) == 0;
@@ -865,6 +876,25 @@ int run_server_test(const std::string& setup_line) {
   ServerApi api;
   rep.check(api.open(&err) && api.has_credentials(), "sign-in is remembered" + why(err));
   rep.check(api.change_password("a-good-password", "a-new-password-1", &err), "changes password" + why(err));
+  {
+    // The same person on a new PC, with the crew's own invite: the first PC says yes. Here this PC is both.
+    const auto inv = parse_invite(crew_line, &err);
+    JoinDoor door(*inv);
+    JoinDoor::Ticket t;
+    rep.check(!door.again("sam", "not-the-password", &t, &reason, &err) && reason == "wrong_password", "signing in on a new PC needs the right password: " + err);
+    const bool asked = door.again("sam", "a-new-password-1", &t, &reason, &err);
+    rep.check(asked && t.check.size() == 4, "signs in on a new PC with the crew's invite" + why(err));
+    crew = fetch_crew();
+    const bool seen = crew.arrivals.size() == 1 && crew.arrivals[0].check == t.check;
+    rep.check(seen, "the first PC is asked, with the same number");
+    if (seen) rep.check(reply_ok(api.call("POST", "/api/arrivals", nlohmann::json{{"id", crew.arrivals[0].id}, {"yes", true}}.dump())), "and says yes");
+    std::atomic<bool> stop{!seen};
+    err.clear();
+    const bool in = asked && door.wait_for_yes(t, "a-new-password-1", stop, &err);
+    crew = fetch_crew();
+    rep.check(in && crew.ok && crew.is_admin && crew.members.size() == 1 && crew.pcs.size() == 2, "the new PC is in, as the same person" + why(err));
+    rep.check(api.open(&err), "goes on as the new PC" + why(err));
+  }
   for (const char* page : {"overview", "users", "storage", "settings", "encoding", "log"}) {
     auto r = api.call("GET", std::string("/admin/") + page);
     rep.check(r.status == 200, std::string("Admin page answers: ") + page + (r.status == 200 ? "" : " (" + reply_error(r) + ")"));

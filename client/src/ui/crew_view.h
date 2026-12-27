@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -49,6 +50,7 @@ class CrewView {
   void redraw() { if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   // Screenshots: a screen that otherwise takes clicking to get to.
   void demo_connect(const JoinInfo* info);                    // null = the first Connect screen
+  void demo_again(const std::string& check);                  // signing in on another PC: the form, or waiting for the yes
   void demo_ask(const std::string& username) { ask_about(username); }
   void demo_tick(std::set<std::string> ids) { ticked_ = std::move(ids); redraw(); }
   void demo_scroll(float y) { scroll_ = y; redraw(); }
@@ -111,6 +113,9 @@ class CrewView {
   void paint_new_password();
   void check_invite();
   void send_join();
+  void paint_again();
+  void send_again();
+  void stop_waiting();
   void connected(const std::wstring& said);
   void fail(const std::wstring& why, const std::string& at = {}) { form_error_ = why; form_bad_ = at; busy_ = false; redraw(); if (!at.empty()) focus(at); }
   float form_note(float x, float y, float w);                 // the error under a form, if any; returns its height
@@ -118,6 +123,7 @@ class CrewView {
   // ---- the crew (crew_pages.cpp)
   void paint_crew();
   void lan_card();
+  void arrival_cards();                                       // "is this new PC you?"
   void paint_clips();
   void paint_pick();                                          // choosing one of your clips to send
   void paint_ask();
@@ -180,6 +186,9 @@ class CrewView {
   Invite invite_;
   JoinInfo info_;
   bool busy_ = false, replacing_ = false;
+  bool again_ = false;                // not new: signing in on another PC of yours
+  JoinDoor::Ticket ticket_;           // that PC waits for a yes, empty = it doesn't
+  std::shared_ptr<std::atomic<bool>> wait_stop_;
   std::wstring form_error_;
   std::string form_bad_;
   // Clips
