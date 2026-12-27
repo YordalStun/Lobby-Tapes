@@ -134,6 +134,7 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 
 - Server: account registration and login (username and password, Argon2id), invite-code groups, membership, presence (current game), 5 s heartbeats.
 - Client: login, group join, presence reporting, "same game" notice.
+- Several PCs per account: one device certificate per PC, groups loaded from the account at sign-in, presence merged into one member (DESIGN.md section 6.1a).
 - Auto-share sessions when the group is in the same game.
 - Track sharing choices per user (mic, game, Discord, system).
 - Shared media kept 7 days on the server; download only with owner consent.
@@ -142,7 +143,7 @@ Tech: C++20, Win32/WinUI, NVENC first. Linux container builds with MinGW-w64 and
 - Leaving a group keeps the friend's footage until the 7-day retention ends.
 - Server runs on the owner's VPS, written in C++.
 
-**Done when:** two test accounts join a group, see each other's presence, a same-game event is emitted to both, the group owner can reset a password, and the upload cap warning fires.
+**Done when:** two test accounts join a group, see each other's presence, a same-game event is emitted to both, the group owner can reset a password, the upload cap warning fires, and an existing member signs in on a second PC and sees their group without an invite code.
 
 **Testing:** server tests on Linux (the container). Client tests on the Windows PC against a test server.
 

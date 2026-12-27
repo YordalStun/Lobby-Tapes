@@ -131,6 +131,15 @@ The user picks the archive codec and quality in settings:
 - Each friend also has a **device certificate** that names their username. Sign-in needs both the password and the certificate.
 - **Acceptance:** two users with the same invite code appear in the same group, and a user cannot sign in as another user with a copied certificate.
 
+### 4.1a Several PCs on one account
+- Group membership belongs to the account. On a new PC, the friend's groups appear after sign-in, with no invite code.
+- The admin clicks **Add PC** for a user, which issues a one-time setup file with a new device certificate. Certificates on their other PCs keep working.
+- Each PC can be revoked on its own.
+- A friend with several PCs signed in counts as one member for presence and same-game detection.
+- The weekly upload cap is shared by all of a friend's PCs.
+- Full-quality requests go to the PC that holds the recording, and wait if it is offline.
+- **Acceptance:** a user already in a group signs in on a second PC and sees the group without a code, both PCs work at once, and revoking one leaves the other working.
+
 ### 4.2 Game presence
 - The app tells the server which game each member is in (about every 5 s).
 - When two or more members are in the same game, the group sees a "multi-cam available" notice.
@@ -204,7 +213,7 @@ The user picks the archive codec and quality in settings:
 
 ### 5.4 Admin panel (decided, desktop app on the owner's PC)
 - **Dashboard:** media disk against the cap, server RAM, live link speed, monthly traffic, live activity and alerts.
-- **Users and groups:** create users (username, group, weekly upload cap, role), issue or revoke device certificates, reset passwords.
+- **Users and groups:** create users (username, group, weekly upload cap, role), add a PC for a user, issue or revoke each PC's device certificate, reset passwords.
 - **Storage:** usage by group, media cap, retention, cleanup.
 - **Speed caps:** upload and download caps, set below 100 Mbps, for the server and per user.
 - **Quiet hours and re-encode:** quiet-hour window (default 01:00 to 07:00). Re-encodes only the server's multi-cam copies, one job at a time, paused when a friend uploads.

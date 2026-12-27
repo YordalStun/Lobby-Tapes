@@ -246,6 +246,23 @@ It pauses immediately if a game starts, and resumes when the conditions are met 
 - The server stores membership, group settings, and presence (which game each member is in).
 - Accounts use **username and password**. Passwords are stored as salted hashes (Argon2id). Sessions use short-lived tokens with refresh.
 
+### 6.1a Using one account on several PCs
+
+Group membership belongs to the **account**, not the PC. A friend who adds a second PC is already in their groups there, and does not use the invite code again.
+
+**Adding a PC**
+1. The friend asks the admin. The admin clicks **Add PC** next to that user in the panel and names the PC (for example "Laptop").
+2. The server issues a new one-time setup file with its own device certificate for the same username. The certificates on their other PCs keep working.
+3. The friend installs the app on the new PC, imports the setup file, and signs in with their existing username and password.
+4. The app loads their groups from the server and opens the group screen.
+
+**Rules**
+- Each PC has its own certificate, and the server records which PC each one belongs to. Revoking one PC does not affect the others or the friend's group membership.
+- Several PCs can be signed in at once. The friend still counts as **one member**: the group shows them in game if any of their PCs is in game, and two PCs on one account never trigger a "same game" event on their own.
+- The weekly upload cap is per account, shared by all of the friend's PCs.
+- Recordings stay on the PC that made them. A full-quality request goes to that PC, and waits if it is offline.
+- Track sharing choices are stored with the account. Audio device and recording settings stay on each PC.
+
 ### 6.2 Same-game detection
 
 - Each client reports its current game (or none) to the server every 5 s.
@@ -446,7 +463,7 @@ Passwords alone are not enough for an admin panel on the open internet. Every co
 1. The server creates its own **certificate authority (CA)**, stored in a protected folder on the VPS. Only the server can sign device certificates.
 2. The **admin certificate** is issued to the owner's PC. It is stored in the Windows certificate store, protected by the Windows login. The admin panel does not connect without it.
 3. The admin creates each user in the panel. Each user gets a **device certificate** that names their username. The server checks the certificate on every connection, so one friend cannot act as another.
-4. A friend's certificate works on one PC. The admin can revoke it at any time, and the revoked certificate is refused straight away.
+4. Each certificate works on one PC. A friend with several PCs gets a separate certificate for each (section 6.1a). The admin can revoke any one of them at any time, and the revoked certificate is refused straight away.
 
 **Admin pairing (decided)**
 1. On install, the server generates the **admin key file**. The owner copies it to their PC and imports it into the Windows certificate store.
