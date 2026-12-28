@@ -208,7 +208,8 @@ struct Fader: View {
   let off: Bool
   var body: some View {
     GeometryReader { g in
-      let h = g.size.height - 22, y = CGFloat(1 - value) * h
+      let h: CGFloat = g.size.height - 22
+      let y: CGFloat = CGFloat(1 - value) * h
       ZStack(alignment: .top) {
         Capsule().fill(.black.opacity(0.75)).frame(width: 7).frame(maxHeight: .infinity)
         Capsule().fill(off ? AnyShapeStyle(muted.opacity(0.4)) : AnyShapeStyle(LinearGradient(colors: [accent2, accent], startPoint: .top, endPoint: .bottom))).frame(width: 7, height: max(0, g.size.height - y - 11)).offset(y: y + 11)
@@ -244,7 +245,8 @@ struct Timeline: View {
   let seek: (Double) -> Void
   var body: some View {
     GeometryReader { g in
-      let w = g.size.width, x = { (t: Double) in CGFloat(min(max(t / total, 0), 1)) * w }
+      let w: CGFloat = g.size.width
+      let x: (Double) -> CGFloat = { t in CGFloat(min(max(t / total, 0), 1)) * w }
       ZStack(alignment: .leading) {
         Capsule().fill(.white.opacity(0.13)).frame(height: 7)
         if let c = clip { RoundedRectangle(cornerRadius: 4).fill(accent.opacity(0.35)).frame(width: max(4, x(c.1) - x(c.0)), height: 18).offset(x: x(c.0)) }
@@ -267,22 +269,46 @@ struct ClipStrip: View {
   @Binding var b: Double
   let seek: (Double) -> Void
   @State var view: (Double, Double)?
-  var body: some View {
-    GeometryReader { g in
-      let v = view ?? window(), w = g.size.width, span = max(1, v.1 - v.0)
-      let x = { (t: Double) in CGFloat((t - v.0) / span) * w }, time = { (p: CGFloat) in v.0 + Double(p / w) * span }
-      ZStack(alignment: .topLeading) {
-        HStack(spacing: 0) { ForEach(0..<14, id: \.self) { i in Shot(s: s, at: Int((v.0 + span * (Double(i) + 0.5) / 14) * 1000)).frame(width: w / 14) } }.frame(height: 62).clipShape(RoundedRectangle(cornerRadius: 9)).opacity(0.95)
-        Rectangle().fill(night.opacity(0.72)).frame(width: max(0, x(a)), height: 62)
-        Rectangle().fill(night.opacity(0.72)).frame(width: max(0, w - x(b)), height: 62).offset(x: x(b))
-        RoundedRectangle(cornerRadius: 8).strokeBorder(accent, lineWidth: 3).frame(width: max(20, x(b) - x(a)), height: 62).offset(x: x(a))
-        if now >= v.0 && now <= v.1 { Rectangle().fill(.white).frame(width: 2, height: 74).overlay(alignment: .top) { Circle().fill(.white).frame(width: 10, height: 10).offset(y: -5) }.offset(x: x(now) - 1, y: -6) }
-        handle.offset(x: x(a) - 7).gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { hold(v); a = min(max(v.0, time($0.location.x)), b - 1); seek(a) }.onEnded { _ in view = nil })
-        handle.offset(x: x(b) - 7).gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { hold(v); b = max(min(v.1, time($0.location.x)), a + 1); seek(b) }.onEnded { _ in view = nil })
-        HStack { Text(length(Int(v.0 * 1000))); Spacer(); Text(length(Int((v.0 + v.1) * 500))); Spacer(); Text(length(Int(v.1 * 1000))) }.font(.system(size: 11.5).monospacedDigit()).foregroundStyle(muted).offset(y: 68)
-      }.coordinateSpace(name: "strip")
-    }.frame(height: 86)
+
+  /// Where things are, for the stretch of the match that's shown.
+  struct Scale {
+    let from: Double, to: Double, w: CGFloat
+    var span: Double { max(1, to - from) }
+    func x(_ t: Double) -> CGFloat { CGFloat((t - from) / span) * w }
+    func time(_ p: CGFloat) -> Double { from + Double(p / w) * span }
   }
+  var body: some View {
+    GeometryReader { g in strip(scale(g.size.width)).coordinateSpace(name: "strip") }.frame(height: 86)
+  }
+  func scale(_ w: CGFloat) -> Scale { let v = view ?? window(); return Scale(from: v.0, to: v.1, w: w) }
+
+  func strip(_ k: Scale) -> some View {
+    let left: CGFloat = k.x(a), right: CGFloat = k.x(b)
+    return ZStack(alignment: .topLeading) {
+      pictures(k)
+      Rectangle().fill(night.opacity(0.72)).frame(width: max(0, left), height: 62)
+      Rectangle().fill(night.opacity(0.72)).frame(width: max(0, k.w - right), height: 62).offset(x: right)
+      RoundedRectangle(cornerRadius: 8).strokeBorder(accent, lineWidth: 3).frame(width: max(20, right - left), height: 62).offset(x: left)
+      if now >= k.from && now <= k.to { needle.offset(x: k.x(now) - 1, y: -6) }
+      handle.offset(x: left - 7).gesture(drag(k) { a = min(max(k.from, $0), b - 1); seek(a) })
+      handle.offset(x: right - 7).gesture(drag(k) { b = max(min(k.to, $0), a + 1); seek(b) })
+      times(k).offset(y: 68)
+    }
+  }
+  func drag(_ k: Scale, _ move: @escaping (Double) -> Void) -> some Gesture {
+    DragGesture(coordinateSpace: .named("strip")).onChanged { hold((k.from, k.to)); move(k.time($0.location.x)) }.onEnded { _ in view = nil }
+  }
+  func pictures(_ k: Scale) -> some View {
+    HStack(spacing: 0) {
+      ForEach(0..<14, id: \.self) { (i: Int) in Shot(s: s, at: moment(k, i)).frame(width: k.w / 14) }
+    }.frame(height: 62).clipShape(RoundedRectangle(cornerRadius: 9)).opacity(0.95)
+  }
+  func moment(_ k: Scale, _ i: Int) -> Int { let part = (Double(i) + 0.5) / 14; return Int((k.from + k.span * part) * 1000) }
+  func times(_ k: Scale) -> some View {
+    HStack { Text(length(Int(k.from * 1000))); Spacer(); Text(length(Int((k.from + k.to) * 500))); Spacer(); Text(length(Int(k.to * 1000))) }
+      .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(muted)
+  }
+  var needle: some View { Rectangle().fill(.white).frame(width: 2, height: 74).overlay(alignment: .top) { Circle().fill(.white).frame(width: 10, height: 10).offset(y: -5) } }
   var handle: some View { RoundedRectangle(cornerRadius: 4).fill(accent).frame(width: 14, height: 62).overlay(Capsule().fill(night).frame(width: 2.5, height: 22)).contentShape(Rectangle()) }
   func hold(_ v: (Double, Double)) { if view == nil { view = v } }  // it doesn't move away under your hand
   func window() -> (Double, Double) { let room = min(max((b - a) / 4, 4), 60); return (max(0, a - room), min(total, b + room)) }
