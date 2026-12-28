@@ -905,6 +905,14 @@ struct ReplayDeck::Impl {
     if (!load_pieces(rt)) return;
     const RECT r = sky_box();
     const float ox = d.at.x - (float)r.left, oy = d.at.y - (float)r.top, t = ready ? ready_for() : -1;
+    // What comes from further away than there's room for fades in at the side, unless that's the edge of the screen.
+    const float w_ = (float)(r.right - r.left), soft = std::min(0.2f, d.at.w * 0.3f / std::max(1.f, w_));
+    const bool cut_l = (float)r.left > area.x + 1, cut_r = (float)r.right < area.right() - 1;
+    const D2D1_GRADIENT_STOP side[4] = {{0, D2D1::ColorF(0, 0, 0, cut_l ? 0.f : 1.f)}, {soft, D2D1::ColorF(0, 0, 0, 1)}, {1 - soft, D2D1::ColorF(0, 0, 0, 1)}, {1, D2D1::ColorF(0, 0, 0, cut_r ? 0.f : 1.f)}};
+    ComPtr<ID2D1GradientStopCollection> l;
+    ComPtr<ID2D1LinearGradientBrush> fade;
+    const bool soften = in_opening() && SUCCEEDED(rt->CreateGradientStopCollection(side, 4, &l)) && SUCCEEDED(rt->CreateLinearGradientBrush({{0, 0}, {w_, 0}}, l.Get(), &fade));
+    if (soften) rt->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::Matrix3x2F::Identity(), 1, fade.Get()), nullptr);
     for (const auto& p : wear.opening.pieces) {
       const auto f = themes::flight_at(p, t);
       if (f.seen <= 0.004f) continue;
@@ -913,6 +921,7 @@ struct ReplayDeck::Impl {
       rt->DrawBitmap(pieces.Get(), D2D1_RECT_F{-w / 2, -h / 2, w / 2, h / 2}, f.seen, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_RECT_F{p.x, p.y, p.x + p.w, p.y + p.h});
     }
     rt->SetTransform(D2D1::Matrix3x2F::Identity());
+    if (soften) rt->PopLayer();
   }
   float opening_takes() const {
     float s = wear.opening.reveal_after + wear.opening.reveal_takes;
