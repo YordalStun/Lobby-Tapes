@@ -121,6 +121,7 @@ struct PageHost<C: View>: NSViewRepresentable {
   func makeNSView(context: Context) -> NSHostingView<C> {
     let v = NSHostingView(rootView: content)
     v.sizingOptions = []
+    if #available(macOS 13.3, *) { v.safeAreaRegions = [] }  // else it keeps clear of the title bar, and sits lower than its picture
     nav.page = v
     return v
   }

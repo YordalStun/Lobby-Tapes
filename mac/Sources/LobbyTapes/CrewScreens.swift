@@ -33,7 +33,13 @@ struct JoinView: View {
     Group {
       Text(inHut ? "Got an invite?" : "Connect with your crew").font(.system(size: inHut ? 44 : 28, weight: .bold))
       Text(inHut ? "A friend in the crew can send you one." : "Paste the line your friend sent you. It looks like friends.example.net/K7QF-9TMB-X4/\u{2026}").foregroundStyle(inHut ? ink : muted)
-      Card { HStack { TextField("Paste the line here", text: $line).field().onSubmit(look); Button(busy ? "Checking\u{2026}" : "Continue", action: look).buttonStyle(.mainPill).disabled(busy) } }
+      if inHut {
+        TextField("Paste the line here", text: $line).textFieldStyle(.plain).font(.system(size: 17)).padding(.horizontal, 18).frame(height: 58)
+          .background(SetupView.box, in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(SetupView.cyan.opacity(0.7), lineWidth: 1.5)).onSubmit(look)
+        HStack { Big(busy ? "Checking\u{2026}" : "Next") { if !busy { look() } }; Spacer() }
+      } else {
+        Card { HStack { TextField("Paste the line here", text: $line).field().onSubmit(look); Button(busy ? "Checking\u{2026}" : "Continue", action: look).buttonStyle(.mainPill).disabled(busy) } }
+      }
     }
   }
   func form(_ i: Crew.Info) -> some View {

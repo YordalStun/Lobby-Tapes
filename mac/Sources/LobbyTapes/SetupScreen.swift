@@ -173,6 +173,7 @@ struct SetupView: View {
         s.finished = { m.welcomed = true; withAnimation(.easeInOut(duration: 1.25)) { m.settingUp = false }; look.ambience.quiet = false; Task { await m.beat() } }
         look.ambience.quiet = true
         Shots.setup = s
+        if !Preset.all.contains(where: { $0.on(m) }) && m.matches.isEmpty || Demo.on { recommend() }  // something is always chosen
         if !look.moving { return s.begin(withFilm: false) }
         if films.ready { s.begin(withFilm: true) }
         films.fetch()

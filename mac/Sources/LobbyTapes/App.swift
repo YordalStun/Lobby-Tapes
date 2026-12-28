@@ -236,7 +236,7 @@ struct GamePage: View {
         Button("\u{2039}  All games") { nav.go(.init()) }.buttonStyle(Link())
         if let g {
           ZStack(alignment: .leading) {
-            Shot(s: g.matches[0]).blur(radius: 5)
+            Shot(s: g.matches[0])
             LinearGradient(colors: [night.opacity(0.9), night.opacity(0.35)], startPoint: .leading, endPoint: .trailing)
             VStack(alignment: .leading, spacing: 22) {
               Text(g.name).font(.system(size: 32, weight: .bold))
