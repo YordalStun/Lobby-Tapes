@@ -46,8 +46,10 @@ jobs:
           cat "$HOME/lobbytapes-try.txt"
           grep -q "^OK" "$HOME/lobbytapes-try.txt"
       - name: Pictures of every page
-        if: success() || failure()
+        # GitHub's Intel Macs are virtual ones without a graphics card that works
+        if: matrix.on == 'macos-15' && (success() || failure())
         run: |
+          mkdir -p mac/out/shots
           LT_DEMO=1 LT_SHOTS=$PWD/mac/out/shots "mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes" & P=$!
           for i in $(seq 200); do sleep 2; kill -0 $P 2>/dev/null || break; done
           kill $P 2>/dev/null || true
