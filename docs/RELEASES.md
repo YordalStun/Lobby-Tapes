@@ -23,6 +23,23 @@ happens when a release is made on purpose.
 A release needs a higher build number than the last one. If a release turns out bad, delete it on GitHub: from
 then on nobody new gets it. Copies that already have it get the next higher one.
 
+## What we release, and when (decided 28 December 2026)
+
+| What | When | Notes |
+|---|---|---|
+| Windows app and setup | Every release | The main version |
+| Crew server for Windows and Linux | Every release | As now |
+| **Crew server for Docker** | Every release | The same released Linux server in a container: `docker/`, `docs/DOCKER.md` |
+| **Mac app** | Major bumps only | A separate port |
+| **Compatible server** | Now and then, on a big server bump | For Windows 7 and old or slow machines: the self-hosted server, extra light on memory and processor |
+
+- **The Mac app never changes how the Windows version works.** It's a port with its own code. The Windows app isn't rebuilt around it,
+  loses nothing for it, and doesn't wait for it. Code in `common/` may be shared, as long as Windows behaves exactly the same.
+- **Packaging an existing version is not a release.** The Docker server for a build that's already out holds that build's own server file:
+  no new build number, nobody's app or server updates because of it.
+- The compatible server has to work with the apps of its time: the same calls and the same invites. What it leaves out to stay light
+  (encoding, most likely) it says in its own notes.
+
 ## What's in one
 
 | File | For |

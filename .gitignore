@@ -6,3 +6,4 @@
 *.user
 /downloads/
 __pycache__/
+/docker/data/

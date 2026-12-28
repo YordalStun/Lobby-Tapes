@@ -1,0 +1,17 @@
+# Lobby Tapes server. Start it:            docker compose up -d
+# The line that makes you the owner:      docker compose exec server gl_server --setup-code
+services:
+  server:
+    build: .
+    image: lobby-tapes-server:build-269
+    container_name: lobby-tapes-server
+    # The computer's own network. LAN Mode finds PCs with it, and the server sees who is really knocking.
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      PORT: "8443"
+    volumes:
+      # Everything the server keeps, the crew's videos too. For another drive: /mnt/big-drive/lobbytapes:/data
+      - ./data:/data

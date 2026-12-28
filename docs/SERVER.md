@@ -11,6 +11,8 @@ small rented server.
 
 **Linux:** unpack the `.tar.gz`, install ffmpeg (`sudo apt install ffmpeg`), and run `./gl_server`.
 
+**Docker (Linux):** see `docs/DOCKER.md` in our repository.
+
 The first start sets everything up by itself and shows **one line**, like
 
 ```
