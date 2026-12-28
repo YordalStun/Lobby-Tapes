@@ -34,7 +34,7 @@ final class FileTests: XCTestCase {
   /// How strong a tone is in a track.
   func tone(_ hz: Double, _ t: AVAssetTrack, _ a: AVAsset) throws -> Double {
     let r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32,
-                                                                                               AVLinearPCMIsNonInterleaved: false, AVNumberOfChannelsKey: 1, AVSampleRateKey: 48000])
+                                                                                               AVLinearPCMIsNonInterleaved: false, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48000])
     r.add(o)
     r.startReading()
     var x: [Float] = []
@@ -43,7 +43,8 @@ final class FileTests: XCTestCase {
       CMBlockBufferCopyDataBytes(d, atOffset: 0, dataLength: part.count * 4, destination: &part)
       x += part
     }
-    let mid = x.dropFirst(24000).prefix(24000)
+    let left = stride(from: 0, to: x.count, by: 2).map { x[$0] }  // as it is: mixing both sides into one makes it louder
+    let mid = left.dropFirst(24000).prefix(24000)
     var s = 0.0, c = 0.0
     for (i, v) in mid.enumerated() { let w = 2 * .pi * hz * Double(i) / 48000; s += Double(v) * sin(w); c += Double(v) * cos(w) }
     return 2 * (s * s + c * c).squareRoot() / Double(max(1, mid.count))

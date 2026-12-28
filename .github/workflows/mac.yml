@@ -22,14 +22,13 @@ jobs:
       - name: Compile
         run: cd mac && swift build --build-tests 2>&1 | tee build.log | grep -vE '^\[[0-9]+/' ; exit ${PIPESTATUS[0]}
       - name: The crew's server, to test against
-        id: server
-        continue-on-error: true
         run: |
           brew install -q ninja openssl@3 || true
-          cmake -S . -B build/mac -G Ninja -DGL_CLIENT=OFF -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
-          cmake --build build/mac --target gl_server
+          cmake -S . -B build/mac -G Ninja -DGL_CLIENT=OFF -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DCMAKE_CXX_FLAGS="-include $PWD/mac/Tests/server-on-mac.h"
+          cmake --build build/mac --target gl_server -- -k 0
           echo "LT_SERVER=$PWD/build/mac/server/gl_server" >> "$GITHUB_ENV"
       - name: Tests
+        if: success() || failure()
         run: cd mac && swift test 2>&1 | tail -80; exit ${PIPESTATUS[0]}
       - name: The app
         run: mac/bundle.sh
