@@ -26,6 +26,15 @@ final class Model: ObservableObject {
   @Published var crewError = ""
   @Published var joined = false
   @Published var progress: [String: Double] = [:]
+  @Published var watching = false  // a video is playing: nothing else moves or sounds
+  let nav = Nav()
+
+  struct Game: Identifiable { let id, name: String; let matches: [Session]; var ms: Int { matches.map(\.durationMs).reduce(0, +) } }
+  var games: [Game] {  // the one played last first
+    var order: [String] = [], by: [String: [Session]] = [:]
+    for s in matches { if by[s.gameId] == nil { order.append(s.gameId) }; by[s.gameId, default: []].append(s) }
+    return order.map { Game(id: $0, name: by[$0]![0].gameName, matches: by[$0]!) }
+  }
 
   let root = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Lobby Tapes")
   let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("com.lobbytapes.mac/crew")
@@ -48,8 +57,16 @@ final class Model: ObservableObject {
   }
 
   func start() {
+    if Demo.on {
+      matches = Demo.matches(root)
+      page = Demo.page()
+      joined = true
+      if let d = ProcessInfo.processInfo.environment["LT_SHOTS"] { Task { await Shots.run(self, URL(fileURLWithPath: d)) } }
+      return
+    }
     try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     refresh()
+    if ProcessInfo.processInfo.environment["LT_TRY"] != nil { Task { await tryOut() } }
     markKey()
     Task { await Videos.recover(root); refresh() }
     Task { while true { await look(); try? await Task.sleep(nanoseconds: 2_000_000_000) } }
@@ -103,6 +120,31 @@ final class Model: ObservableObject {
     do { try await r.stop(); say("Saved \(r.session.gameName)") } catch { say("The recording of \(r.session.gameName) went wrong: \(error.localizedDescription)") }
     refresh()
     await beat()
+  }
+  /// Records Chess for some seconds the way you'd play it, and says how that went (for the build).
+  private func tryOut() async {
+    var said = "", good = false
+    mic = false  // nobody is there to allow it
+    do {
+      let c = NSWorkspace.OpenConfiguration()
+      c.activates = true
+      _ = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Chess.app"), configuration: c)
+      for _ in 0..<30 where recording == nil { try await Task.sleep(nanoseconds: 1_000_000_000) }
+      guard let r = recording else { throw Say("it didn't start by itself, allowed: \(ScreenRecorder.allowed()) \(note)") }
+      try await Task.sleep(nanoseconds: 4_000_000_000)
+      mark()
+      try await Task.sleep(nanoseconds: 4_000_000_000)
+      let s = try await r.stop()
+      let a = AVURLAsset(url: s.video!), len = CMTimeGetSeconds(try await a.load(.duration)), v = try await a.loadTracks(withMediaType: .video), n = try await a.loadTracks(withMediaType: .audio).count
+      let size = try await v[0].load(.naturalSize)
+      let shot = await Videos.thumbnail(s.video!, atMs: 3000)
+      if let shot, let png = NSBitmapImageRep(cgImage: shot).representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: NSHomeDirectory() + "/lobbytapes-try.png")) }
+      good = len > 5 && n == 4 && shot != nil && s.markers.count == 1 && s.state == "complete"
+      said = "\(s.gameName) \(size) \(len) s, \(n) sound tracks, \(s.markers.count) mark, \(s.state)"
+    } catch { said = error.localizedDescription }
+    try? "\(good ? "OK" : "NOT OK") \(said)\n".write(toFile: NSHomeDirectory() + "/lobbytapes-try.txt", atomically: true, encoding: .utf8)
+    recording = nil
+    exit(good ? 0 : 1)
   }
   func mark() { recording?.mark(); if recording != nil { say("Marked") } }
 

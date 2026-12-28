@@ -321,12 +321,22 @@ public final class Crew {
 
   // ---- what the crew's page shows
 
-  public struct Member: Identifiable { public let id, name, state, game: String }
+  public struct Member: Identifiable {
+    public let id, name, state, game: String
+    public init(id: String, name: String, state: String, game: String) { self.id = id; self.name = name; self.state = state; self.game = game }
+  }
   public struct Video: Identifiable {
     public let id, owner, ownerName, game, kind, title, startUtc: String
     public let durationMs, bytes: Int
+    public init(id: String, owner: String, ownerName: String, game: String, kind: String, title: String, startUtc: String, durationMs: Int, bytes: Int) {
+      self.id = id; self.owner = owner; self.ownerName = ownerName; self.game = game; self.kind = kind; self.title = title
+      self.startUtc = startUtc; self.durationMs = durationMs; self.bytes = bytes
+    }
   }
-  public struct Arrival: Identifiable { public let id, computer, check: String }
+  public struct Arrival: Identifiable {
+    public let id, computer, check: String
+    public init(id: String, computer: String, check: String) { self.id = id; self.computer = computer; self.check = check }
+  }
   public struct Page {
     public var crew = "", me = "", name = "", invite = ""
     public var members: [Member] = []

@@ -29,8 +29,8 @@ struct JoinView: View {
   var paste: some View {
     Group {
       Text("Connect with your crew").font(.largeTitle.bold())
-      Text("Paste the line your friend sent you. It looks like friends.example.net/K7QF-9TMB-X4/\u{2026}").foregroundStyle(.secondary)
-      Card { HStack { TextField("Paste the line here", text: $line).textFieldStyle(.roundedBorder).onSubmit(look); Button(busy ? "Checking\u{2026}" : "Continue", action: look).buttonStyle(.borderedProminent).disabled(busy) } }
+      Text("Paste the line your friend sent you. It looks like friends.example.net/K7QF-9TMB-X4/\u{2026}").foregroundStyle(muted)
+      Card { HStack { TextField("Paste the line here", text: $line).field().onSubmit(look); Button(busy ? "Checking\u{2026}" : "Continue", action: look).buttonStyle(.mainPill).disabled(busy) } }
     }
   }
   func form(_ i: Crew.Info) -> some View {
@@ -40,28 +40,28 @@ struct JoinView: View {
     let who: String = i.members.joined(separator: ", ") + (i.members.count == 1 ? " is in already." : " are in already.")
     let server: String = door?.invite.address ?? "the crew's server"
     return Group {
-      Button { info = nil; again = false; error = "" } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.plain).foregroundStyle(cyan)
+      Button("\u{2039}  Back") { info = nil; again = false; error = "" }.buttonStyle(Link())
       Text(head).font(.largeTitle.bold())
-      if !device && !again && !i.members.isEmpty { Text(who).foregroundStyle(.secondary) }
+      if !device && !again && !i.members.isEmpty { Text(who).foregroundStyle(muted) }
       Card {
         VStack(alignment: .leading, spacing: 10) {
-          if owner && i.crew.isEmpty { TextField("Crew name", text: $crewName) }
-          if !device && !again { TextField("Your name, as the crew sees it", text: $name) }
-          if !device { TextField(again ? "User name, or the name your crew sees" : "User name, for signing in", text: $user) }
-          SecureField(device || again ? "Your password" : "Password, at least 8 characters", text: $password).onSubmit { send(i) }
-          Button(go) { send(i) }.buttonStyle(.borderedProminent).disabled(busy)
-        }.textFieldStyle(.roundedBorder)
+          if owner && i.crew.isEmpty { TextField("Crew name", text: $crewName).field() }
+          if !device && !again { TextField("Your name, as the crew sees it", text: $name).field() }
+          if !device { TextField(again ? "User name, or the name your crew sees" : "User name, for signing in", text: $user).field() }
+          SecureField(device || again ? "Your password" : "Password, at least 8 characters", text: $password).field().onSubmit { send(i) }
+          Button(go) { send(i) }.buttonStyle(.mainPill).disabled(busy)
+        }
       }
-      if i.kind == "crew" && !again { HStack { Text("In this crew already?").foregroundStyle(.secondary); Button("Sign in") { again = true; error = "" }.buttonStyle(.link) } }
-      Text("Your password only goes to \(server), over a secure connection, and is kept in your keychain.").font(.caption).foregroundStyle(.secondary)
+      if i.kind == "crew" && !again { HStack { Text("In this crew already?").foregroundStyle(muted); Button("Sign in") { again = true; error = "" }.buttonStyle(Link()) } }
+      Text("Your password only goes to \(server), over a secure connection, and is kept in your keychain.").font(.caption).foregroundStyle(muted)
     }
   }
   func wait(_ t: Crew.Ticket) -> some View {
     Group {
       Text("Now say yes on your other computer").font(.largeTitle.bold())
-      Text("Open Lobby Tapes, Crew on one that's in already. It asks if this is you, and shows the same number.").foregroundStyle(.secondary)
-      Card { VStack(alignment: .leading) { Text(t.check).font(.system(size: 44, weight: .bold, design: .rounded)).foregroundStyle(cyan); Text("Waiting for your yes\u{2026}").foregroundStyle(.secondary) } }
-      Button("Cancel") { waiting?.cancel(); ticket = nil }
+      Text("Open Lobby Tapes, Crew on one that's in already. It asks if this is you, and shows the same number.").foregroundStyle(muted)
+      Card { VStack(alignment: .leading) { Text(t.check).font(.system(size: 44, weight: .bold, design: .rounded)).foregroundStyle(accent); Text("Waiting for your yes\u{2026}").foregroundStyle(muted) } }
+      Button("Cancel") { waiting?.cancel(); ticket = nil }.buttonStyle(.pill)
     }
   }
 
@@ -104,71 +104,102 @@ struct JoinView: View {
   }
 }
 
-struct CrewView: View {
+struct CrewPage: View {
   @EnvironmentObject var m: Model
-  @State var watching: URL?
+  @State var film: AVPlayer?
+  func close() { film?.pause(); film = nil; m.watching = false }
   var body: some View {
-    if let w = watching {
-      VStack(alignment: .leading) {
-        Button { watching = nil } label: { Label("Crew", systemImage: "chevron.left") }.buttonStyle(.plain).foregroundStyle(cyan)
-        VideoPlayer(player: AVPlayer(url: w)).clipShape(RoundedRectangle(cornerRadius: 12))
-      }.padding(20)
+    if let f = film {
+      VStack(alignment: .leading, spacing: 14) {
+        Button("\u{2039}  Crew") { close() }.buttonStyle(Link())
+        VideoPlayer(player: f).clipShape(RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.45), radius: 22, y: 10)
+      }.padding(24).onDisappear { close() }
     } else { list }
   }
   var list: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: .leading, spacing: 16) {
         ForEach(m.page.arrivals) { a in
-          Card {
-            HStack {
-              VStack(alignment: .leading, spacing: 3) {
-                Text("Is this you, on \(a.computer.isEmpty ? "a new computer" : a.computer)?").font(.headline)
-                Text("It should show the number \(a.check). Only say yes if it does.")
+          Card(edge: gold) {
+            HStack(spacing: 10) {
+              VStack(alignment: .leading, spacing: 4) {
+                Text("Is this you, on \(a.computer.isEmpty ? "a new computer" : a.computer)?").font(.system(size: 16, weight: .semibold))
+                Text("It should show the number \(a.check). Only say yes if it does.").font(.system(size: 13.5))
               }
               Spacer()
-              Button("No") { Task { await m.answer(a, yes: false) } }
-              Button("Yes, it's me") { Task { await m.answer(a, yes: true) } }.buttonStyle(.borderedProminent)
+              Button("No") { Task { await m.answer(a, yes: false) } }.buttonStyle(.pill)
+              Button("Yes, it's me") { Task { await m.answer(a, yes: true) } }.buttonStyle(.mainPill)
             }
           }
         }
-        if !m.crewError.isEmpty { Card { Text("Can't reach the crew right now: \(m.crewError)").foregroundStyle(gold) } }
-        Text(m.page.crew.isEmpty ? "Crew" : m.page.crew).font(.largeTitle.bold())
+        if !m.crewError.isEmpty { Card(edge: gold) { Text("Can't reach the crew right now: \(m.crewError)") } }
+        VStack(alignment: .leading, spacing: 3) {
+          Text(m.page.crew.isEmpty ? "Crew" : m.page.crew).font(.system(size: 28, weight: .bold))
+          Text("\(m.page.members.filter { $0.state != "offline" }.count) of \(m.page.members.count) online \u{00B7} you're \(m.page.name)").foregroundStyle(muted)
+        }
         if !m.page.invite.isEmpty {
-          Card { HStack { Text("Invite a friend").font(.headline); Spacer(); Button("Copy invite") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(m.page.invite, forType: .string); m.say("Invite copied") } } }
-        }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12) {
-          ForEach(m.page.members) { p in
-            Card {
-              HStack {
-                Circle().fill(p.state == "in_game" ? Color.green : p.state == "offline" ? Color.gray : cyan).frame(width: 10, height: 10)
-                VStack(alignment: .leading) {
-                  Text(p.name + (p.id == m.page.me ? " (you)" : "")).font(.headline)
-                  Text(p.state == "in_game" ? "Playing \(p.game)" : p.state == "queue" ? "In the game's menus" : p.state == "offline" ? "Offline" : "Online").font(.callout).foregroundStyle(.secondary)
-                }
-              }
+          Card(edge: accent) {
+            HStack {
+              VStack(alignment: .leading, spacing: 3) { Text("Invite a friend").font(.system(size: 15, weight: .semibold)); Text(m.page.invite).font(.system(size: 12.5)).foregroundStyle(muted).lineLimit(1) }
+              Spacer()
+              Button("Copy invite") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(m.page.invite, forType: .string); m.say("Invite copied. Send it to your friend.") }.buttonStyle(.pill)
             }
           }
         }
-        Text("Shared with the crew").font(.title3.bold())
+        Text("Who's around").font(.system(size: 17, weight: .semibold)).padding(.top, 6)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 14)], spacing: 14) { ForEach(sorted) { Friend(p: $0, me: $0.id == m.page.me) } }
+        Text("Shared with the crew").font(.system(size: 17, weight: .semibold)).padding(.top, 6)
         let videos = m.page.videos.filter { $0.owner != m.page.me }
-        if videos.isEmpty { Text("When a friend finishes a game, their view lands here.").foregroundStyle(.secondary) }
+        if videos.isEmpty { Card { Text("When a friend finishes a game, a small copy of their view lands here.").foregroundStyle(muted) } }
         ForEach(videos) { v in
           Card {
-            HStack {
-              VStack(alignment: .leading) {
-                Text("\(v.ownerName) \u{00B7} \(v.title.isEmpty ? v.game : v.title)").font(.headline)
-                Text("\(Clock.date(v.startUtc)?.formatted(date: .abbreviated, time: .shortened) ?? "") \u{00B7} \(length(v.durationMs)) \u{00B7} \(ByteCountFormatter.string(fromByteCount: Int64(v.bytes), countStyle: .file))").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+              Face(name: v.ownerName, size: 42)
+              VStack(alignment: .leading, spacing: 3) {
+                Text("\(v.ownerName) \u{00B7} \(v.title.isEmpty ? v.game : v.title)").font(.system(size: 15, weight: .semibold))
+                Text("\(when(Clock.date(v.startUtc))) \u{00B7} \(length(v.durationMs)) \u{00B7} \(ByteCountFormatter.string(fromByteCount: Int64(v.bytes), countStyle: .file))").font(.system(size: 12.5)).foregroundStyle(muted)
               }
               Spacer()
-              if let p = m.progress[v.id] { ProgressView(value: p).frame(width: 120) }
-              else if m.has(v) { Button("Watch") { watching = m.cached(v) }.buttonStyle(.borderedProminent) }
-              else { Button("Download") { Task { await m.get(v) } } }
+              if let p = m.progress[v.id] { ProgressView(value: p).tint(accent).frame(width: 130) }
+              else if m.has(v) { Button { let f = AVPlayer(url: m.cached(v)); film = f; m.watching = true; f.play() } label: { Text("\(Image(systemName: "play.fill"))  Watch") }.buttonStyle(.mainPill) }
+              else { Button("Download") { Task { await m.get(v) } }.buttonStyle(.pill) }
             }
           }
         }
-        Toggle("Share my games with the crew: a small copy after each one", isOn: $m.share)
-        Button("Disconnect this Mac from the crew", role: .destructive) { m.leave() }
-      }.padding(24)
+        Card {
+          Toggle(isOn: $m.share) { VStack(alignment: .leading, spacing: 3) { Text("Share my games with the crew").font(.system(size: 15, weight: .medium)); Text("A small 720p copy after each game.").font(.system(size: 12.5)).foregroundStyle(muted) } }.toggleStyle(Switch())
+        }
+        Button("Disconnect this Mac from the crew") { m.leave() }.buttonStyle(.dangerPill)
+      }.padding(28).frame(maxWidth: 1080, alignment: .leading).frame(maxWidth: .infinity)
+    }
+  }
+  var sorted: [Crew.Member] {
+    let rank = ["in_game": 0, "queue": 1, "idle": 2]
+    return m.page.members.sorted { (rank[$0.state] ?? 3, $0.name) < (rank[$1.state] ?? 3, $1.name) }
+  }
+}
+
+struct Face: View {
+  let name: String, size: CGFloat
+  static let pairs = [("#a855f7", "#f472b6"), ("#22c55e", "#22d3ee"), ("#f472b6", "#f59e0b"), ("#3b82f6", "#22d3ee"), ("#a855f7", "#fb7185")]
+  var body: some View {
+    let p = Face.pairs[Int(name.unicodeScalars.first?.value ?? 0) % Face.pairs.count]
+    Circle().fill(LinearGradient(colors: [Color(hex: p.0), Color(hex: p.1)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: size, height: size)
+      .overlay(Text(name.prefix(1).uppercased()).font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(.black.opacity(0.75)))
+  }
+}
+struct Friend: View {
+  let p: Crew.Member, me: Bool
+  var dot: Color { p.state == "in_game" ? Color(hex: "#22c55e") : p.state == "queue" ? gold : p.state == "offline" ? .gray : accent }
+  var body: some View {
+    Card {
+      HStack(spacing: 14) {
+        Face(name: p.name, size: 46).overlay(alignment: .bottomTrailing) { Circle().fill(dot).frame(width: 12, height: 12).overlay(Circle().strokeBorder(panel, lineWidth: 2)) }.opacity(p.state == "offline" ? 0.55 : 1)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(p.name + (me ? "  (you)" : "")).font(.system(size: 15, weight: .semibold)).foregroundStyle(p.state == "offline" ? muted : ink)
+          Text(p.state == "in_game" ? "Playing \(p.game)" : p.state == "queue" ? "In the game's menus" : p.state == "offline" ? "Offline" : "Online").font(.system(size: 13)).foregroundStyle(p.state == "in_game" ? Color(hex: "#22c55e") : muted)
+        }
+      }
     }
   }
 }

@@ -7,6 +7,9 @@ swift build -c release --arch arm64 --arch x86_64
 BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 APP="out/Lobby Tapes.app"; rm -rf out; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" out/icon.iconset
 cp "$BIN/LobbyTapes" "$APP/Contents/MacOS/LobbyTapes"
+cp Resources/* "$APP/Contents/Resources/"
+# The same themes as on Windows, all of them inside: nothing has to be fetched.
+mkdir "$APP/Contents/Resources/themes" && cp -R ../themes/forest ../themes/deep-sea "$APP/Contents/Resources/themes/"
 for s in 16 32 128 256 512; do
   sips -z $s $s icon.png --out out/icon.iconset/icon_${s}x${s}.png >/dev/null
   sips -z $((s * 2)) $((s * 2)) icon.png --out out/icon.iconset/icon_${s}x${s}@2x.png >/dev/null

@@ -34,18 +34,29 @@ jobs:
         run: mac/bundle.sh
       - name: It opens and stays open
         run: |
-          A="mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes"
-          for t in Library Crew Settings; do
-            LT_TAB=$t "$A" & P=$!
-            sleep 8
-            kill -0 $P || { echo "it closed by itself"; exit 1; }
-            screencapture -x "mac/out/$t.png" || true
-            kill $P; wait $P || true
-          done
+          "mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes" & P=$!
+          sleep 10
+          kill -0 $P || { echo "it closed by itself"; exit 1; }
+          kill $P; wait $P || true
+      - name: A real recording, of the chess game every Mac has
+        run: |
+          LT_TRY=1 "mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes" & P=$!
+          for i in $(seq 40); do sleep 2; kill -0 $P 2>/dev/null || break; done
+          kill $P 2>/dev/null || true
+          cat "$HOME/lobbytapes-try.txt"
+          grep -q "^OK" "$HOME/lobbytapes-try.txt"
+      - name: Pictures of every page
+        if: success() || failure()
+        run: |
+          LT_DEMO=1 LT_SHOTS=$PWD/mac/out/shots "mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes" & P=$!
+          for i in $(seq 60); do sleep 2; kill -0 $P 2>/dev/null || break; done
+          kill $P 2>/dev/null || true
+          cp "$HOME/lobbytapes-try.png" mac/out/shots/ || true
+          ls mac/out/shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: LobbyTapes-mac-${{ matrix.on }}
           path: |
             mac/out/*.zip
-            mac/out/*.png
+            mac/out/shots/*.png

@@ -1,0 +1,220 @@
+import AVFoundation
+import LobbyCore
+import LobbyRecorder
+import SwiftUI
+
+/// The player's place in time, told to the screen while it plays.
+@MainActor
+final class Playing: ObservableObject {
+  let player = AVPlayer()
+  @Published var now = 0.0
+  @Published var on = false
+  var until: Double?
+  private var seen: Any?
+  private var file: URL?
+  init() {
+    player.actionAtItemEnd = .pause
+    seen = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.now = max(0, CMTimeGetSeconds(t))
+        self.on = self.player.rate > 0
+        if let u = self.until, self.now >= u { self.until = nil; self.player.pause(); self.on = false }
+      }
+    }
+  }
+  func open(_ u: URL, track: Int) {
+    if file != u { file = u; player.replaceCurrentItem(with: AVPlayerItem(url: u)) }
+    Task {
+      guard let i = player.currentItem else { return }
+      _ = try? await i.asset.load(.tracks)
+      for _ in 0..<40 where i.tracks.isEmpty { try? await Task.sleep(nanoseconds: 50_000_000) }
+      hear(track)
+    }
+  }
+  func hear(_ n: Int) {  // one track at a time, else they're all heard together
+    let sound = player.currentItem?.tracks.filter { $0.assetTrack?.mediaType == .audio } ?? []
+    for (i, t) in sound.enumerated() { t.isEnabled = i == n }
+  }
+  func toggle() { until = nil; if player.rate > 0 { player.pause(); on = false } else { player.play(); on = true } }
+  func seek(_ s: Double) { now = max(0, s); player.seek(to: CMTime(seconds: max(0, s), preferredTimescale: 600), toleranceBefore: CMTime(value: 1, timescale: 20), toleranceAfter: CMTime(value: 1, timescale: 20)) }
+  func close() { player.pause(); player.replaceCurrentItem(with: nil); file = nil; on = false }
+}
+
+struct MatchPage: View {
+  @EnvironmentObject var m: Model
+  @EnvironmentObject var nav: Nav
+  let s: Session
+  @StateObject var p = Playing()
+  @State var track = 0
+  @State var a = 0.0
+  @State var b = 30.0
+  @State var sure = false
+  @State var big = false
+  var total: Double { max(1, Double(s.durationMs) / 1000) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(alignment: .firstTextBaseline) {
+        Button(nav.clipping ? "\u{2039}  Back to the recording" : "\u{2039}  \(s.gameName)") { if nav.clipping { withAnimation { nav.clipping = false } } else { nav.go(.init(place: .game, game: s.gameId)) } }.buttonStyle(Link())
+        Spacer()
+        if nav.clipping { Text("Make a clip").font(.system(size: 17, weight: .bold)); Spacer(); Text("\(s.gameName), \(when(s.started))").foregroundStyle(muted) }
+      }
+      HStack(alignment: .top, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
+          if !nav.clipping && !big {
+            VStack(alignment: .leading, spacing: 2) { Text(s.gameName).font(.system(size: 26, weight: .bold)); Text("\(when(s.started)) \u{00B7} \(length(s.durationMs))").font(.system(size: 13)).foregroundStyle(muted) }
+          }
+          video
+          Timeline(s: s, now: p.now, total: total, clip: nav.clipping ? (a, b) : nil) { p.seek($0) }
+          controls
+          if nav.clipping { ClipStrip(s: s, now: p.now, total: total, a: $a, b: $b) { p.seek($0) }; save }
+        }
+        if !nav.clipping && !big { side.frame(width: 300) }
+      }
+    }.padding(24).frame(maxHeight: .infinity, alignment: .top)
+      .onAppear { if let v = s.video, !Demo.on { p.open(v, track: track) } }
+      .onDisappear { p.close(); m.watching = false }
+      .onChange(of: p.on) { m.watching = $0 }
+      .confirmationDialog("Delete this \(s.gameName) recording?", isPresented: $sure) { Button("Move to the Trash", role: .destructive) { p.close(); nav.go(.init(place: .game, game: s.gameId)); m.delete(s) } }
+  }
+
+  var video: some View {
+    ZStack {
+      if Demo.on { Shot(s: s) } else { Color.black; PlayerView(player: p.player) }
+      if !p.on { Circle().fill(.black.opacity(0.55)).frame(width: 78, height: 78).overlay(Image(systemName: "play.fill").font(.system(size: 30)).foregroundStyle(ink).offset(x: 3)).transition(.scale(scale: 0.8).combined(with: .opacity)) }
+    }
+    .aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.08)))
+    .shadow(color: .black.opacity(0.45), radius: 22, y: 10).contentShape(Rectangle()).onTapGesture { p.toggle() }.animation(.easeOut(duration: 0.15), value: p.on)
+  }
+
+  var controls: some View {
+    HStack(spacing: 10) {
+      Button { p.seek(p.now - 10) } label: { Image(systemName: "gobackward.10") }.buttonStyle(.pill)
+      Button { p.toggle() } label: { Image(systemName: p.on ? "pause.fill" : "play.fill").frame(width: 20) }.buttonStyle(.mainPill).keyboardShortcut(.space, modifiers: [])
+      Button { p.seek(min(total, p.now + 10)) } label: { Image(systemName: "goforward.10") }.buttonStyle(.pill)
+      Text("\(Text(length(Int(p.now * 1000))).bold()) / \(length(s.durationMs))").font(.system(size: 14).monospacedDigit()).foregroundStyle(ink).padding(.leading, 6)
+      Spacer()
+      if nav.clipping {
+        Button("[  Set in") { a = min(p.now, total - 1); if b < a + 1 { b = min(total, a + 30) } }.buttonStyle(.pill).keyboardShortcut("i", modifiers: [])
+        Button("Set out  ]") { b = max(p.now, 1); if a > b - 1 { a = max(0, b - 30) } }.buttonStyle(.pill).keyboardShortcut("o", modifiers: [])
+      } else {
+        SoundPick(names: s.trackNames, track: $track).onChange(of: track) { p.hear($0) }
+        Button { withAnimation(.easeInOut(duration: 0.25)) { big.toggle() } } label: { Image(systemName: big ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }.buttonStyle(.pill)
+        Button { a = max(0, p.now - 15); b = min(total, a + 30); withAnimation(.easeInOut(duration: 0.25)) { nav.clipping = true } } label: { Text("\(Image(systemName: "scissors"))  Make a clip") }.buttonStyle(.mainPill)
+      }
+    }
+  }
+  var save: some View {
+    HStack(spacing: 10) {
+      Text("Clip \(Text(length(Int(a * 1000))).bold()) to \(Text(length(Int(b * 1000))).bold()), \(length(Int((b - a) * 1000))) long").foregroundStyle(muted)
+      Spacer()
+      Button("Preview clip") { p.seek(a); p.until = b; p.player.play() }.buttonStyle(.pill)
+      Button("Save clip") { Task { await m.clip(s, from: Int(a * 1000), to: Int(b * 1000)) } }.buttonStyle(.mainPill)
+    }
+  }
+
+  var side: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Card {
+        VStack(spacing: 8) {
+          fact("Length", length(s.durationMs))
+          fact("Size on disk", s.video.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int64 }.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "\u{2013}")
+          fact("Video", video(of: s))
+          fact("Recorded by", s.raw["app_build"] as? String ?? "")
+        }
+      }
+      HStack(spacing: 8) {
+        Button("Show in Finder") { if let v = s.video { NSWorkspace.shared.activateFileViewerSelecting([v]) } }.buttonStyle(.pill)
+        Button("Delete") { sure = true }.buttonStyle(.dangerPill)
+      }
+      Text("Moments (\(s.markers.count))").font(.system(size: 15, weight: .semibold))
+      if s.markers.isEmpty { Text("Press Control + Option + M in a game to mark one.").font(.system(size: 13)).foregroundStyle(muted) }
+      ScrollView {
+        VStack(spacing: 8) {
+          ForEach(s.markers) { k in
+            HStack(spacing: 10) {
+              Shot(s: s, at: k.timeMs).frame(width: 72, height: 41).clipShape(RoundedRectangle(cornerRadius: 6))
+              VStack(alignment: .leading, spacing: 1) { Text(k.label).font(.system(size: 13.5, weight: .semibold)); Text(length(k.timeMs)).font(.system(size: 12)).foregroundStyle(muted) }
+              Spacer()
+              Button("Clip") { a = max(0, Double(k.timeMs) / 1000 - 20); b = min(total, a + 30); p.seek(a); withAnimation { nav.clipping = true } }.buttonStyle(.pill)
+            }.padding(8).background(panel.opacity(0.80), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle()).onTapGesture { p.seek(Double(k.timeMs) / 1000 - 5); p.player.play() }
+          }
+        }
+      }
+    }
+  }
+  func fact(_ k: String, _ v: String) -> some View { HStack { Text(k).foregroundStyle(muted); Spacer(); Text(v) }.font(.system(size: 13)) }
+  func video(of s: Session) -> String {
+    let f = (s.raw["files"] as? [Json])?.first, w = f?["width"] as? Int ?? 0, h = f?["height"] as? Int ?? 0
+    return "\(w)\u{00D7}\(h) \u{00B7} \((s.raw["encoder"] as? String ?? "").hasPrefix("hevc") ? "H.265" : "H.264")"
+  }
+}
+
+struct SoundPick: View {
+  let names: [String]
+  @Binding var track: Int
+  @State var open = false
+  var body: some View {
+    Button { open = true } label: { Text("\(Image(systemName: "music.note"))  \(track < names.count ? names[track] : "Sound")") }.buttonStyle(.pill)
+      .popover(isPresented: $open, arrowEdge: .top) {
+        VStack(alignment: .leading, spacing: 8) {
+          ForEach(Array(names.enumerated()), id: \.offset) { i, n in
+            Button { track = i; open = false } label: { HStack { Image(systemName: i == track ? "checkmark" : "").frame(width: 16); Text(n); Spacer() }.frame(width: 160).contentShape(Rectangle()) }.buttonStyle(.plain)
+          }
+        }.padding(14)
+      }
+  }
+}
+
+/// The whole match, with its marked moments.
+struct Timeline: View {
+  let s: Session
+  let now: Double, total: Double
+  let clip: (Double, Double)?
+  let seek: (Double) -> Void
+  var body: some View {
+    GeometryReader { g in
+      let w = g.size.width, x = { (t: Double) in CGFloat(min(max(t / total, 0), 1)) * w }
+      ZStack(alignment: .leading) {
+        Capsule().fill(.white.opacity(0.13)).frame(height: 7)
+        if let c = clip { RoundedRectangle(cornerRadius: 4).fill(accent.opacity(0.35)).frame(width: max(4, x(c.1) - x(c.0)), height: 18).offset(x: x(c.0)) }
+        Capsule().fill(bright).frame(width: max(7, x(now)), height: 7)
+        ForEach(s.markers) { k in
+          VStack(spacing: 0) { Circle().fill(accent2).frame(width: 9, height: 9); Rectangle().fill(accent2).frame(width: 1.5, height: 8) }.offset(x: x(Double(k.timeMs) / 1000) - 4.5, y: -11)
+        }
+        Circle().fill(.white).frame(width: 15, height: 15).shadow(radius: 3).offset(x: x(now) - 7.5)
+      }.frame(maxHeight: .infinity).contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { seek(Double($0.location.x / w) * total) })
+    }.frame(height: 34)
+  }
+}
+
+/// The clip from close by, with a handle at each end.
+struct ClipStrip: View {
+  let s: Session
+  let now: Double, total: Double
+  @Binding var a: Double
+  @Binding var b: Double
+  let seek: (Double) -> Void
+  @State var view: (Double, Double)?
+  var body: some View {
+    GeometryReader { g in
+      let v = view ?? window(), w = g.size.width, span = max(1, v.1 - v.0)
+      let x = { (t: Double) in CGFloat((t - v.0) / span) * w }, time = { (p: CGFloat) in v.0 + Double(p / w) * span }
+      ZStack(alignment: .topLeading) {
+        HStack(spacing: 0) { ForEach(0..<14, id: \.self) { i in Shot(s: s, at: Int((v.0 + span * (Double(i) + 0.5) / 14) * 1000)).frame(width: w / 14) } }.frame(height: 62).clipShape(RoundedRectangle(cornerRadius: 9)).opacity(0.95)
+        Rectangle().fill(night.opacity(0.72)).frame(width: max(0, x(a)), height: 62)
+        Rectangle().fill(night.opacity(0.72)).frame(width: max(0, w - x(b)), height: 62).offset(x: x(b))
+        RoundedRectangle(cornerRadius: 8).strokeBorder(accent, lineWidth: 3).frame(width: max(20, x(b) - x(a)), height: 62).offset(x: x(a))
+        if now >= v.0 && now <= v.1 { Rectangle().fill(.white).frame(width: 2, height: 74).overlay(alignment: .top) { Circle().fill(.white).frame(width: 10, height: 10).offset(y: -5) }.offset(x: x(now) - 1, y: -6) }
+        handle.offset(x: x(a) - 7).gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { hold(v); a = min(max(v.0, time($0.location.x)), b - 1); seek(a) }.onEnded { _ in view = nil })
+        handle.offset(x: x(b) - 7).gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { hold(v); b = max(min(v.1, time($0.location.x)), a + 1); seek(b) }.onEnded { _ in view = nil })
+        HStack { Text(length(Int(v.0 * 1000))); Spacer(); Text(length(Int((v.0 + v.1) * 500))); Spacer(); Text(length(Int(v.1 * 1000))) }.font(.system(size: 11.5).monospacedDigit()).foregroundStyle(muted).offset(y: 68)
+      }.coordinateSpace(name: "strip")
+    }.frame(height: 86)
+  }
+  var handle: some View { RoundedRectangle(cornerRadius: 4).fill(accent).frame(width: 14, height: 62).overlay(Capsule().fill(night).frame(width: 2.5, height: 22)).contentShape(Rectangle()) }
+  func hold(_ v: (Double, Double)) { if view == nil { view = v } }  // it doesn't move away under your hand
+  func window() -> (Double, Double) { let room = min(max((b - a) / 4, 4), 60); return (max(0, a - room), min(total, b + room)) }
+}
