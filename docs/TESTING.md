@@ -70,9 +70,10 @@ If the video is black, set League's window mode to **Borderless**. Some PCs can'
 
 ## 3a. Instant replay
 
-Switch it on in Settings, Hotkeys & markers. The game has to be in **Borderless** or a window.
+It's off for every game: switch it on for one in Settings, Instant replay, or with a right click on the tape next to the clock while you play. The game has to be in **Borderless** or a window.
 
 - [ ] **Ctrl + Alt + X** shows the last 20 seconds, and the same keys hide and mute it at once, also in the middle of opening
+- [ ] In a game where it's off, Ctrl + Alt + X does nothing of ours
 - [ ] The game keeps the keyboard, and your frame rate is about the same while it's open
 - [ ] Dragging the timeline shows the picture under the mouse. In games that keep the mouse to themselves: **Ctrl + Alt + B** goes back 5 seconds, **Ctrl + Alt + S** is half speed, **Ctrl + Alt + C** saves it as a clip
 - [ ] The three buttons at the top change its size, and the next time it's still that size. Take the deck by its edge to move it

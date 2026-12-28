@@ -669,7 +669,9 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     DestroyWindow(packs.hwnd());
   }
   Config cfg = Config::defaults();
-  cfg.replay = true;  // its keys are on the page too
+  cfg.set_replay_in("lol", "", true);
+  cfg.know_game("rocket-league", "Rocket League");
+  cfg.know_game("hades-ii", "Hades II");
   {
     // Settings as a page of the Library (how the app shows them).
     ui::SettingsWindow inset;
@@ -693,8 +695,8 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   set.set_update(L"Build 140 is ready. It takes a few seconds.", true, false);
   const wchar_t* names[] = {L"4-settings-recording.png", L"5-settings-audio.png", L"6-settings-hotkeys.png",
                             L"7-settings-games.png", L"8-settings-storage.png", L"9-settings-server.png",
-                            L"10-settings-about.png", L"11-settings-look.png"};
-  for (int p = 0; p < 8; ++p) {
+                            L"10-settings-about.png", L"11-settings-look.png", L"12-settings-replay.png"};
+  for (int p = 0; p < 9; ++p) {
     set.show(cfg, p);
     saved += shoot(set.hwnd(), out / names[p]);
   }

@@ -57,10 +57,11 @@ TEST("replay: the timeline under the mouse") {
 
 TEST("replay: its settings are kept, and off to begin with") {
   auto c = Config::defaults();
-  CHECK(!c.replay);
-  c.replay = true, c.replay_size = "l", c.replay_x = 0.25, c.replay_y = 0.75, c.replay_sound = false, c.hotkey_replay = "F7";
+  for (auto& g : c.replay_list()) CHECK(!g.on);
+  CHECK_EQ(c.replay_list().size(), size_t{2});  // the ones with a game pack are always there
+  c.replay_size = "l", c.replay_x = 0.25, c.replay_y = 0.75, c.replay_sound = false, c.hotkey_replay = "F7";
   const auto r = config_from_json(config_to_json(c));
-  CHECK(r.replay && r.replay_size == "l" && r.replay_x == 0.25 && r.replay_y == 0.75 && !r.replay_sound && r.hotkey_replay == "F7");
+  CHECK(r.replay_size == "l" && r.replay_x == 0.25 && r.replay_y == 0.75 && !r.replay_sound && r.hotkey_replay == "F7");
   auto j = config_to_json(c);
   j["replay"]["size"] = "huge", j["replay"]["x"] = -3, j["replay"]["y"] = 40;
   const auto b = config_from_json(j);
@@ -93,7 +94,29 @@ TEST("replay: how it opens in a theme") {
 }
 
 TEST("replay: our own themes open it") {
-  const auto x = themes::read_index(read_file(std::filesystem::path(GL_THEMES_DIR) / "index.json").value_or(""));
+  const auto file = std::filesystem::path(GL_THEMES_DIR) / "index.json";
+  if (!std::filesystem::exists(file)) return;  // the tests on Windows run without the project next to them
+  const auto x = themes::read_index(read_file(file).value_or(""));
   CHECK(x && x->themes.size() >= 2);
   for (auto& t : x->themes) CHECK(!t.replay.picture.name.empty() && !t.replay.pieces.empty());
+}
+
+TEST("replay: on or off, game by game") {
+  auto c = Config::defaults();
+  CHECK(c.know_game("rocket-league", "Rocket League") && !c.know_game("rocket-league", "Rocket League") && !c.know_game("", "x"));
+  c.know_game("hades-ii", "Hades II");
+  CHECK(!c.replay_in("rocket-league") && !c.replay_in("nothing") && !c.replay_in(""));
+  c.set_replay_in("hades-ii", "Hades II", true);
+  c.set_replay_in("lol", "League of Legends", true);
+  c.set_replay_in("cs2", "Counter-Strike 2", true);
+  c.set_replay_in("cs2", "Counter-Strike 2", false);
+  const auto r = config_from_json(config_to_json(c));
+  CHECK(r.replay_in("hades-ii") && r.replay_in("lol") && !r.replay_in("cs2") && !r.replay_in("rocket-league"));
+  const auto l = r.replay_list();
+  CHECK_EQ(l.size(), size_t{4});
+  CHECK(l[0].id == "lol" && l[0].on && l[1].id == "cs2" && !l[1].on && l[2].name == "Hades II" && l[2].on && l[3].name == "Rocket League" && !l[3].on);
+  auto j = config_to_json(c);  // by hand, and wrong
+  j["replay"]["games"] = {{{"id", 7}, {"name", "x"}, {"on", true}}, 3, {{"id", "a"}, {"name", "A"}, {"on", "yes"}}, {{"id", "b"}}, {{"id", "c"}, {"name", ""}, {"on", true}}};
+  const auto b = config_from_json(j);
+  CHECK(!b.replay_in("a") && b.replay_in("c") && b.replay_games.size() == 2);
 }

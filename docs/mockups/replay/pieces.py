@@ -74,7 +74,7 @@ def forest(at):
         fade = lambda t: min(1, t / 0.15, (1 - t) / 0.25)
         p.append({"at": at[i % len(at)], "time": [round(i * 0.026, 3), round(0.6 + i % 3 * 0.09, 2)],
                   "way": way(12, lambda t: (x0 + (x1 - x0) * ease(t), y0 + (y1 - y0) * ease(t) + 0.05 * math.sin(t * 7 + i), size, -120 + turn * 2 * t, max(0, fade(t))))})
-    for a, x, y, size, turn in ((0, 0.012, 0.735, 0.150, 0), (2, 0.075, 0.845, 0.096, 24)):  # these two stay
+    for a, x, y, size, turn in ((0, -0.004, 0.640, 0.140, 0), (2, 0.036, 0.745, 0.082, 24)):  # these two stay
         p.append({"at": at[a], "time": [0.12 + a * 0.03, 0.72], "stays": True,
                   "way": way(12, lambda t: (x - 0.42 * (1 - ease(t)), y - 0.40 * (1 - ease(t)) ** 1.3, size, turn - 190 * (1 - ease(t)), min(1, t / 0.2)))})
     return {"reveal": [0.05, 0.30], "pieces": p}

@@ -13,6 +13,12 @@ struct GameEntry {
   bool enabled = true;
 };
 
+// A game that was recorded before, and whether it has the instant replay.
+struct ReplayGame {
+  std::string id, name;
+  bool on = false;
+};
+
 struct Config {
   // Recording
   std::string quality = "balanced";  // light | balanced | high
@@ -53,7 +59,7 @@ struct Config {
   int highlight_post_s = 10;
 
   // Instant replay: the last 20 seconds, over the game
-  bool replay = false;               // off until it's asked for: then nobody loses a key or memory to it
+  std::vector<ReplayGame> replay_games;  // off for each game until it's switched on: then no game loses a key or memory to it
   std::string hotkey_replay = "Ctrl+Alt+X";   // shows and hides it
   std::string hotkey_replay_back = "Ctrl+Alt+B";  // these three only while it's open
   std::string hotkey_replay_slow = "Ctrl+Alt+S";
@@ -85,6 +91,11 @@ struct Config {
   std::string server_url;            // e.g. https://friends.example.net:8443
 
   nlohmann::json unknown;            // keys we don't know, kept on save
+
+  bool replay_in(const std::string& game) const;               // has this game got it?
+  void set_replay_in(const std::string& game, const std::string& name, bool on);
+  bool know_game(const std::string& id, const std::string& name);  // true: it's a new one in the list (off)
+  std::vector<ReplayGame> replay_list() const;                 // to choose from: ours with a game pack first, then by name
 
   static Config defaults();
 };

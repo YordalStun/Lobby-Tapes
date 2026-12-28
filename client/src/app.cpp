@@ -63,12 +63,13 @@ constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by r
 constexpr UINT WM_THEMES = WM_APP + 42;    // the themes have news
 constexpr UINT WM_AFTER = WM_APP + 44;     // lParam: std::wstring* (owned by receiver): moments that came after the match
 constexpr UINT WM_LOOK = WM_APP + 43;      // the picture behind the pages is another one
+constexpr UINT WM_KNOWN = WM_APP + 46;     // lParam: std::vector<ReplayGame>* (owned by receiver): the games in the recordings
 constexpr UINT WM_REPLAY = WM_APP + 45;    // lParam: ui::ReplayNews* (owned by receiver)
 constexpr UINT WM_PACKS = WM_APP + 41;     // the game pack store has news
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
 // MENU_QUIT keeps its number for good: a new version closes an older one that's still running by sending it.
-enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_QUIT = 107, MENU_SETTINGS, MENU_NEVER, MENU_CREW, MENU_UPDATE };
+enum { MENU_LIBRARY = 100, MENU_MARK, MENU_PAUSE, MENU_RECORDINGS, MENU_ABOUT, MENU_QUIT = 107, MENU_SETTINGS, MENU_NEVER, MENU_CREW, MENU_UPDATE, MENU_REPLAY };
 constexpr UINT_PTR TIMER_DETECT = 1, TIMER_STATUS = 2, TIMER_SERVER = 3, TIMER_AFTER_SPLASH = 4;
 
 struct Found {
@@ -407,6 +408,15 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
       return true;
     });
     guarded("recovering sessions", [&] { recover_sessions(dir); });
+    guarded("the games in the recordings", [&] {
+      auto* found = new std::vector<ReplayGame>;
+      std::error_code ec;
+      for (auto& e : fs::directory_iterator(dir, ec))
+        if (e.is_directory())
+          if (const auto s = load_session(e.path() / L"session.json"); s && !s->game_id.empty() && std::none_of(found->begin(), found->end(), [&](auto& g) { return g.id == s->game_id; }))
+            found->push_back({s->game_id, s->game_name, false});
+      if (!PostMessageW(hwnd_, WM_KNOWN, 0, reinterpret_cast<LPARAM>(found))) delete found;
+    });
     --finishing_;
     PostMessageW(hwnd_, WM_FINISHED, 0, 0);
   });
@@ -506,6 +516,16 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) tray_menu();
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
+    case WM_KNOWN: {
+      std::unique_ptr<std::vector<ReplayGame>> l(reinterpret_cast<std::vector<ReplayGame>*>(lp));
+      bool any = false;
+      for (auto& g : *l) any |= cfg_.know_game(g.id, g.name);
+      if (any) {
+        save_config(paths::config_file(), cfg_);
+        settings_.set_cfg(cfg_);
+      }
+      return 0;
+    }
     case WM_REPLAY: {
       std::unique_ptr<ui::ReplayNews> n(reinterpret_cast<ui::ReplayNews*>(lp));
       if (n) deck_news(*n);
@@ -599,6 +619,17 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
         case MENU_ABOUT: about(); break;
         case MENU_SETTINGS: open_settings(); break;
         case MENU_NEVER: never_record_current(); break;
+        case MENU_REPLAY:
+          if (rec_ && current_.game) {
+            Config c = cfg_;
+            const bool on = !c.replay_in(current_.game->id);
+            c.set_replay_in(current_.game->id, current_.game->name, on);
+            save_config(paths::config_file(), c);
+            apply_settings(c);
+            settings_.set_cfg(cfg_);
+            if (on) notify(L"Instant replay is on for " + widen(current_.game->name), widen(cfg_.hotkey_replay) + L" shows the last 20 seconds.");
+          }
+          break;
         case MENU_UPDATE: install_update(!IsWindowVisible(library_.hwnd())); break;
         case MENU_QUIT: DestroyWindow(hwnd_); break;
       }
@@ -648,6 +679,8 @@ void App::tray_menu() {
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, MENU_LIBRARY, L"Open Library");
   AppendMenuW(m, MF_STRING | (recording ? 0 : MF_GRAYED), MENU_MARK, (L"Add marker\t" + widen(cfg_.hotkey_marker)).c_str());
+  if (recording && current_.game)
+    AppendMenuW(m, MF_STRING | (cfg_.replay_in(current_.game->id) ? MF_CHECKED : 0), MENU_REPLAY, (L"Instant replay in " + widen(current_.game->name)).c_str());
   AppendMenuW(m, MF_STRING, MENU_PAUSE,
               recording ? L"Stop this recording" : paused_ ? L"Resume auto-recording" : L"Pause auto-recording");
   if (recording && current_.game == &other_)
@@ -828,9 +861,13 @@ void App::start_recording(const Found& f) {
                    },
                    [r](const nlohmann::json& st) { r->set_extra("stats", st); });
   }
+  if (cfg_.know_game(f.game->id, f.game->name)) {  // so that it's there to be switched on
+    save_config(paths::config_file(), cfg_);
+    settings_.set_cfg(cfg_);
+  }
   deck_on();
   notify(L"Recording " + widen(f.game->name), L"Press " + widen(cfg_.hotkey_marker) + L" to mark a moment." +
-         (cfg_.replay ? L"\n" + widen(cfg_.hotkey_replay) + L" shows the last 20 seconds." : L""));
+         (cfg_.replay_in(f.game->id) ? L"\n" + widen(cfg_.hotkey_replay) + L" shows the last 20 seconds." : L""));
   tray_update();
   update_status();
 }
@@ -878,7 +915,7 @@ void App::dress_deck() {
 }
 
 void App::deck_on() {
-  if (!cfg_.replay || !rec_ || !current_.game) return;
+  if (!rec_ || !current_.game || !cfg_.replay_in(current_.game->id)) return;
   rec_->set_replay(true);
   const fs::path clips = cfg_.clips_dir.empty() ? paths::recordings(cfg_) / L"Clips" : fs::path(widen(cfg_.clips_dir));
   deck_.recording(rec_->replay(), current_.hwnd, rec_->snapshot().id, widen(current_.game->name), clips);
@@ -908,7 +945,7 @@ void App::deck_news(const ui::ReplayNews& n) {
       break;
     }
     case W::NotSaved: notify(L"The replay wasn't saved", widen(n.text)); break;
-    case W::KeyTaken: notify(L"Instant replay needs another key", L"Another app is using " + widen(n.text) + L". Choose others in Settings \u203a Hotkeys & markers."); break;
+    case W::KeyTaken: notify(L"Instant replay needs another key", L"Another app is using " + widen(n.text) + L". Choose others in Settings \u203a Instant replay."); break;
     case W::NeedsBorderless: notify(L"Instant replay needs borderless", L"This game has the whole screen to itself. Set it to Borderless in its video settings."); break;
   }
 }
@@ -1137,7 +1174,8 @@ void App::apply_settings(const Config& c) {
   const bool hotkeys_changed = c.hotkey_marker != cfg_.hotkey_marker || c.hotkey_toggle != cfg_.hotkey_toggle ||
                                c.hotkey_library != cfg_.hotkey_library;
   const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_), archive_changed = c.archive_dir != cfg_.archive_dir;
-  const bool replay_changed = c.replay != cfg_.replay;
+  const std::string now = current_.game ? current_.game->id : "";
+  const bool replay_changed = c.replay_in(now) != cfg_.replay_in(now);
   cfg_ = c;
   ui::backdrop().set_calm(!cfg_.animations);
   ui::ambience().set(cfg_.sounds, cfg_.sound_volume);
@@ -1154,7 +1192,11 @@ void App::apply_settings(const Config& c) {
   set_deck();
   dress_deck();
   if (rec_ && rec_->recording()) {  // switched on or off in the middle of a game
-    if (replay_changed) cfg_.replay ? deck_on() : (rec_->set_replay(false), deck_.recording_over());
+    if (replay_changed && cfg_.replay_in(now)) deck_on();
+    else if (replay_changed) {
+      rec_->set_replay(false);
+      deck_.recording_over();
+    }
   }
   library_.set_archive_dir(paths::archive(cfg_).wstring());
   library_.set_storage_cap(storage_limit_gb(cfg_));

@@ -21,7 +21,9 @@ json config_to_json(const Config& c) {
   j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"mic_mono", c.mic_mono}, {"aac_kbps", c.aac_kbps}};
   j["storage"] = {{"recordings_dir", c.recordings_dir}, {"archive_dir", c.archive_dir}, {"archive_cap_gb", c.archive_cap_gb},
                   {"cap_gb", c.storage_cap_gb}, {"retention_days", c.retention_days}};
-  j["replay"] = {{"enabled", c.replay}, {"hotkey", c.hotkey_replay}, {"hotkey_back", c.hotkey_replay_back}, {"hotkey_slow", c.hotkey_replay_slow},
+  json rg = json::array();
+  for (auto& g : c.replay_games) rg.push_back({{"id", g.id}, {"name", g.name}, {"on", g.on}});
+  j["replay"] = {{"games", rg}, {"hotkey", c.hotkey_replay}, {"hotkey_back", c.hotkey_replay_back}, {"hotkey_slow", c.hotkey_replay_slow},
                  {"hotkey_save", c.hotkey_replay_save}, {"size", c.replay_size}, {"x", c.replay_x}, {"y", c.replay_y}, {"sound", c.replay_sound}};
   j["markers"] = {{"hotkey_marker", c.hotkey_marker}, {"hotkey_toggle", c.hotkey_toggle},
                   {"hotkey_library", c.hotkey_library}, {"badge_enabled", c.badge_enabled},
@@ -95,7 +97,11 @@ Config config_from_json(const json& j) {
   get(g, "theme", c.theme); get(g, "theme_picked", c.theme_picked); get(g, "animations", c.animations); get(g, "sounds", c.sounds); get(g, "sound_volume", c.sound_volume);
   c.sound_volume = std::clamp(c.sound_volume, 0, 100);
   json rp = j.value("replay", json::object());
-  get(rp, "enabled", c.replay); get(rp, "hotkey", c.hotkey_replay); get(rp, "hotkey_back", c.hotkey_replay_back);
+  if (const auto l = rp.find("games"); l != rp.end() && l->is_array())
+    for (auto& g : *l)
+      if (g.is_object() && g.value("id", json()).is_string() && g.value("name", json()).is_string() && c.know_game(g["id"], g["name"]))
+        c.replay_games.back().on = g.value("on", json()).is_boolean() && g["on"].get<bool>();
+  get(rp, "hotkey", c.hotkey_replay); get(rp, "hotkey_back", c.hotkey_replay_back);
   get(rp, "hotkey_slow", c.hotkey_replay_slow); get(rp, "hotkey_save", c.hotkey_replay_save); get(rp, "size", c.replay_size);
   get(rp, "x", c.replay_x); get(rp, "y", c.replay_y); get(rp, "sound", c.replay_sound);
   if (c.replay_size != "s" && c.replay_size != "l") c.replay_size = "m";
@@ -116,6 +122,29 @@ Config config_from_json(const json& j) {
   if (c.highlight_pre_s < 0 || c.highlight_pre_s > 600) c.highlight_pre_s = 30;
   if (c.highlight_post_s < 0 || c.highlight_post_s > 600) c.highlight_post_s = 10;
   return c;
+}
+
+bool Config::replay_in(const std::string& game) const {
+  return std::any_of(replay_games.begin(), replay_games.end(), [&](auto& g) { return g.id == game && g.on; });
+}
+bool Config::know_game(const std::string& id, const std::string& name) {
+  if (id.empty() || std::any_of(replay_games.begin(), replay_games.end(), [&](auto& g) { return g.id == id; })) return false;
+  replay_games.push_back({id, name.empty() ? id : name, false});
+  return true;
+}
+void Config::set_replay_in(const std::string& game, const std::string& name, bool on) {
+  know_game(game, name);
+  for (auto& g : replay_games) if (g.id == game) g.on = on;
+}
+std::vector<ReplayGame> Config::replay_list() const {
+  std::vector<ReplayGame> ours, rest = replay_games;
+  for (auto& g : games) {
+    ours.push_back({g.id, g.name, replay_in(g.id)});
+    std::erase_if(rest, [&](auto& r) { return r.id == g.id; });
+  }
+  std::sort(rest.begin(), rest.end(), [](auto& a, auto& b) { return to_lower(a.name) < to_lower(b.name); });
+  ours.insert(ours.end(), rest.begin(), rest.end());
+  return ours;
 }
 
 Config load_config(const fs::path& path) {

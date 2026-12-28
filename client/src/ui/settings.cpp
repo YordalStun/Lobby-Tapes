@@ -23,17 +23,17 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr float kNav = 220, kPad = 30;
-enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE, H_VOLUME };
+enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE, H_VOLUME, H_REPLAY };
 enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST, K_FIRST_SETUP,
   K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE, K_THEME, K_MOVING, K_SOUNDS, K_VOLUME,
-  K_REPLAY, K_HK_REPLAY, K_HK_RP_BACK, K_HK_RP_SLOW, K_HK_RP_SAVE
+  K_HK_REPLAY, K_HK_RP_BACK, K_HK_RP_SLOW, K_HK_RP_SAVE
 };
-const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About", L"Look"};
-constexpr int kPageCount = 8;
-constexpr int kOrder[kPageCount] = {0, 1, 2, 3, 4, 5, 7, 6};  // About stays last
+const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About", L"Look", L"Instant replay"};
+constexpr int kPageCount = 9;
+constexpr int kOrder[kPageCount] = {0, 1, 2, 8, 3, 4, 5, 7, 6};  // About stays last
 
 std::wstring w(const std::string& s) { return widen(s); }
 
@@ -429,7 +429,6 @@ void SettingsWindow::click(float x, float y) {
         case K_DISCORD: cfg_.discord_track = !cfg_.discord_track; break;
         case K_MIC_MONO: cfg_.mic_mono = !cfg_.mic_mono; break;
         case K_BADGE: cfg_.badge_enabled = !cfg_.badge_enabled; break;
-        case K_REPLAY: cfg_.replay = !cfg_.replay; break;
         case K_SOUND: cfg_.badge_sound = !cfg_.badge_sound; break;
         case K_OTHER_GAMES: cfg_.record_other_games = !cfg_.record_other_games; break;
         case K_ARCHIVE_ON: cfg_.archive_enabled = !cfg_.archive_enabled; break;
@@ -444,6 +443,12 @@ void SettingsWindow::click(float x, float y) {
         }
       }
       changed();
+      break;
+    case H_REPLAY:
+      if (const auto l = cfg_.replay_list(); k >= 0 && k < (int)l.size()) {
+        cfg_.set_replay_in(l[(size_t)k].id, l[(size_t)k].name, !l[(size_t)k].on);
+        changed();
+      }
       break;
     case H_GAME:
       if (k >= 0 && k < (int)cfg_.games.size()) { cfg_.games[k].enabled = !cfg_.games[k].enabled; changed(); }
@@ -736,14 +741,6 @@ void SettingsWindow::paint() {
       hotkey(K_HK_MARK, L"Mark a moment", L"Adds a marker and makes a highlight around it.", cfg_.hotkey_marker);
       hotkey(K_HK_TOGGLE, L"Pause or resume auto-recording", L"For games you don't want recorded right now.", cfg_.hotkey_toggle);
       hotkey(K_HK_LIB, L"Open the Library", L"", cfg_.hotkey_library);
-      heading(L"INSTANT REPLAY");
-      toggle(H_TOGGLE, K_REPLAY, L"Watch the last 20 seconds in the game", L"A tape deck over the game while the recording goes on. For games in borderless or a window.", cfg_.replay);
-      if (cfg_.replay) {
-        hotkey(K_HK_REPLAY, L"Show or hide the replay", L"Hides it and mutes it at once, whatever it's doing.", cfg_.hotkey_replay);
-        hotkey(K_HK_RP_BACK, L"Back 5 seconds", L"Only while the replay is open, like the next two. You can also drag its timeline.", cfg_.hotkey_replay_back);
-        hotkey(K_HK_RP_SLOW, L"Half speed", L"Without sound.", cfg_.hotkey_replay_slow);
-        hotkey(K_HK_RP_SAVE, L"Save the replay as a clip", L"Goes with your other clips, and under the recording in the Library.", cfg_.hotkey_replay_save);
-      }
       heading(L"HIGHLIGHTS");
       stepper(K_PRE, L"Seconds before a big moment", L"Kills, multikills and your own marks.", std::format(L"{} s", cfg_.highlight_pre_s));
       stepper(K_POST, L"Seconds after", L"", std::format(L"{} s", cfg_.highlight_post_s));
@@ -809,6 +806,26 @@ void SettingsWindow::paint() {
       button(K_OPEN_LOGS, L"Logs", L"lobbytapes.log and crash.log, if something went wrong.", L"Open logs");
       button(K_OPEN_DATA, L"Settings and app data", w(narrow(paths::app_data().wstring())), L"Open folder");
       break;
+    case 8: {  // Instant replay
+      cv_.para(L"Watch the last 20 seconds on a tape deck over the game, while the recording goes on. It's off for every game until you "
+               L"switch it on here. The game has to be in borderless or in a window.",
+               {cx, y, cx + cw, y + 50}, 13.5f, kMuted);
+      y += 58;
+      heading(L"YOUR GAMES");
+      const auto l = cfg_.replay_list();
+      for (int i = 0; i < (int)l.size(); ++i)
+        toggle(H_REPLAY, i, w(l[(size_t)i].name), l[(size_t)i].on ? w(cfg_.hotkey_replay) + L" shows the last 20 seconds." : std::wstring(L"Off"), l[(size_t)i].on);
+      cv_.para(L"Other games come into this list the first time they're recorded.", {cx, y + 10, cx + cw, y + 34}, 12.5f, kMuted);
+      y += 40;
+      if (std::any_of(l.begin(), l.end(), [](auto& g) { return g.on; })) {
+        heading(L"ITS KEYS");
+        hotkey(K_HK_REPLAY, L"Show or hide the replay", L"Hides it and mutes it at once, whatever it's doing.", cfg_.hotkey_replay);
+        hotkey(K_HK_RP_BACK, L"Back 5 seconds", L"Only while the replay is open, like the next two. You can also drag its timeline.", cfg_.hotkey_replay_back);
+        hotkey(K_HK_RP_SLOW, L"Half speed", L"Without sound.", cfg_.hotkey_replay_slow);
+        hotkey(K_HK_RP_SAVE, L"Save the replay as a clip", L"Goes with your other clips, and under the recording in the Library.", cfg_.hotkey_replay_save);
+      }
+      break;
+    }
     case 7:  // Look
       button(K_THEME, L"Theme", theme_text_.empty() ? L"Low performance: nothing moves, your PC keeps its power for the game." : theme_text_, L"Change theme", true);
       toggle(H_TOGGLE, K_MOVING, L"Moving pictures", L"The theme moves while you use this window. During a game it always stands still.", cfg_.animations);
