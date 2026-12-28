@@ -41,7 +41,7 @@ jobs:
       - name: A real recording, of the chess game every Mac has
         run: |
           LT_TRY=1 "mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes" & P=$!
-          for i in $(seq 40); do sleep 2; kill -0 $P 2>/dev/null || break; done
+          for i in $(seq 50); do sleep 2; kill -0 $P 2>/dev/null || break; done
           kill $P 2>/dev/null || true
           cat "$HOME/lobbytapes-try.txt"
           grep -q "^OK" "$HOME/lobbytapes-try.txt"

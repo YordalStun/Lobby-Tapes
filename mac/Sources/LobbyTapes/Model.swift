@@ -44,6 +44,7 @@ final class Model: ObservableObject {
   let crew: Crew
   private var game: NSRunningApplication?
   private var starting = false, sending = false
+  private var why = ""  // why the last recording didn't start
   private var leftAlone: pid_t = 0  // you stopped this one yourself: it isn't started again
   private var hotKey: EventHotKeyRef?
 
@@ -127,7 +128,7 @@ final class Model: ObservableObject {
       game = app
       refresh()
       await beat()
-    } catch { if !quietly { say(error.localizedDescription) } }  // a game that's still opening has no window yet: looked at again in a moment
+    } catch { why = error.localizedDescription; if !quietly { say(why) } }  // a game that's still opening has no window yet: looked at again in a moment
   }
 
   func stop(byHand: Bool = false) async {
@@ -146,9 +147,16 @@ final class Model: ObservableObject {
     do {
       let c = NSWorkspace.OpenConfiguration()
       c.activates = true
-      _ = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Chess.app"), configuration: c)
-      for _ in 0..<30 where recording == nil { try await Task.sleep(nanoseconds: 1_000_000_000) }
-      guard let r = recording else { throw Say("it didn't start by itself, allowed: \(ScreenRecorder.allowed()) \(note)") }
+      let chess = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Chess.app"), configuration: c)
+      var fronts: [String] = []
+      for i in 0..<40 where recording == nil {
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let f = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"
+        if fronts.last != f { fronts.append(f) }
+        if i % 10 == 9 && recording == nil && !chess.isActive { chess.activate(options: []); fronts.append("(clicked)") }  // something else came in front: a person would click on the game
+      }
+      print("in front: \(fronts.joined(separator: ", ")), starting: \(starting), why: \(why)")
+      guard let r = recording else { throw Say("it didn't start by itself, allowed: \(ScreenRecorder.allowed()), in front: \(fronts.joined(separator: ", ")), busy starting: \(starting), \(why)") }
       try await Task.sleep(nanoseconds: 4_000_000_000)
       mark()
       try await Task.sleep(nanoseconds: 4_000_000_000)
