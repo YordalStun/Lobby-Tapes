@@ -28,7 +28,8 @@ enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
   K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST, K_FIRST_SETUP,
-  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE, K_THEME, K_MOVING, K_SOUNDS, K_VOLUME
+  K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE, K_THEME, K_MOVING, K_SOUNDS, K_VOLUME,
+  K_REPLAY, K_HK_REPLAY, K_HK_RP_BACK, K_HK_RP_SLOW, K_HK_RP_SAVE
 };
 const wchar_t* kPages[] = {L"Recording", L"Audio", L"Hotkeys & markers", L"Games", L"Storage", L"Crew Clips", L"About", L"Look"};
 constexpr int kPageCount = 8;
@@ -345,7 +346,16 @@ LRESULT SettingsWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         if (wp == VK_CONTROL || wp == VK_MENU || wp == VK_SHIFT || wp == VK_LWIN || wp == VK_RWIN) return 0;
         std::string hk = hotkey_text((UINT)wp);
         if (!hk.empty() && parse_hotkey(hk)) {
-          (capturing_ == K_HK_MARK ? cfg_.hotkey_marker : capturing_ == K_HK_TOGGLE ? cfg_.hotkey_toggle : cfg_.hotkey_library) = hk;
+          std::string* const all[] = {&cfg_.hotkey_marker, &cfg_.hotkey_toggle, &cfg_.hotkey_library, &cfg_.hotkey_replay, &cfg_.hotkey_replay_back, &cfg_.hotkey_replay_slow, &cfg_.hotkey_replay_save};
+          std::string& mine = capturing_ == K_HK_MARK ? cfg_.hotkey_marker : capturing_ == K_HK_TOGGLE ? cfg_.hotkey_toggle : capturing_ == K_HK_REPLAY ? cfg_.hotkey_replay :
+                              capturing_ == K_HK_RP_BACK ? cfg_.hotkey_replay_back : capturing_ == K_HK_RP_SLOW ? cfg_.hotkey_replay_slow :
+                              capturing_ == K_HK_RP_SAVE ? cfg_.hotkey_replay_save : cfg_.hotkey_library;
+          if (std::any_of(std::begin(all), std::end(all), [&](auto* k) { return k != &mine && *k == hk; })) {
+            saved_note_ = L"Another hotkey here already uses those keys. Try others.";
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 0;
+          }
+          mine = hk;
           capturing_ = 0;
           changed();
         } else {
@@ -419,6 +429,7 @@ void SettingsWindow::click(float x, float y) {
         case K_DISCORD: cfg_.discord_track = !cfg_.discord_track; break;
         case K_MIC_MONO: cfg_.mic_mono = !cfg_.mic_mono; break;
         case K_BADGE: cfg_.badge_enabled = !cfg_.badge_enabled; break;
+        case K_REPLAY: cfg_.replay = !cfg_.replay; break;
         case K_SOUND: cfg_.badge_sound = !cfg_.badge_sound; break;
         case K_OTHER_GAMES: cfg_.record_other_games = !cfg_.record_other_games; break;
         case K_ARCHIVE_ON: cfg_.archive_enabled = !cfg_.archive_enabled; break;
@@ -725,6 +736,14 @@ void SettingsWindow::paint() {
       hotkey(K_HK_MARK, L"Mark a moment", L"Adds a marker and makes a highlight around it.", cfg_.hotkey_marker);
       hotkey(K_HK_TOGGLE, L"Pause or resume auto-recording", L"For games you don't want recorded right now.", cfg_.hotkey_toggle);
       hotkey(K_HK_LIB, L"Open the Library", L"", cfg_.hotkey_library);
+      heading(L"INSTANT REPLAY");
+      toggle(H_TOGGLE, K_REPLAY, L"Watch the last 20 seconds in the game", L"A tape deck over the game while the recording goes on. For games in borderless or a window.", cfg_.replay);
+      if (cfg_.replay) {
+        hotkey(K_HK_REPLAY, L"Show or hide the replay", L"Hides it and mutes it at once, whatever it's doing.", cfg_.hotkey_replay);
+        hotkey(K_HK_RP_BACK, L"Back 5 seconds", L"Only while the replay is open, like the next two. You can also drag its timeline.", cfg_.hotkey_replay_back);
+        hotkey(K_HK_RP_SLOW, L"Half speed", L"Without sound.", cfg_.hotkey_replay_slow);
+        hotkey(K_HK_RP_SAVE, L"Save the replay as a clip", L"Goes with your other clips, and under the recording in the Library.", cfg_.hotkey_replay_save);
+      }
       heading(L"HIGHLIGHTS");
       stepper(K_PRE, L"Seconds before a big moment", L"Kills, multikills and your own marks.", std::format(L"{} s", cfg_.highlight_pre_s));
       stepper(K_POST, L"Seconds after", L"", std::format(L"{} s", cfg_.highlight_post_s));

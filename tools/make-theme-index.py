@@ -7,7 +7,7 @@
 A theme that people have already: raise its version when you change a file. Files: <place>.jpg stands still and
 <place>.mp4 moves, for library, game, match, crew and settings. library.jpg has to be there.
 <from>-<to>.mp4 with <from>-<to>.json is the way from one page to another, and an .m4a with the same name as a page or a
-way is its sound. See docs/THEMES.md.
+way is its sound. replay.png with replay.json is how the instant replay opens. See docs/THEMES.md.
 """
 import argparse, hashlib, json, pathlib, re, sys
 
@@ -48,12 +48,20 @@ def one(folder):
         if set(how) - {"grows", "leaving", "coming", "covered"}:
             sys.exit(f"{folder.name}/{p.stem}.json: only grows, leaving, coming and covered belong in it")
         moves.append({"from": a, "to": b, "name": p.name, "size": len(x), "sha256": hashlib.sha256(x).hexdigest(), **how, **({"sound": sound(p.with_suffix(".m4a"))} if p.with_suffix(".m4a").exists() else {})})
+    replay, p = {}, folder / "replay.png"
+    if p.exists():  # replay.png with replay.json: how the instant replay opens
+        x, how = p.read_bytes(), json.loads(p.with_suffix(".json").read_text(encoding="utf-8"))
+        if len(x) > 3 << 20:
+            sys.exit(f"{folder.name}/replay.png is {len(x) >> 20} MB: keep it under 3 MB")
+        if set(how) - {"across", "reveal", "pieces"}:
+            sys.exit(f"{folder.name}/replay.json: only across, reveal and pieces belong in it")
+        replay = {"replay": {"name": p.name, "size": len(x), "sha256": hashlib.sha256(x).hexdigest(), **how}}
     if not any(f["name"] == "library.jpg" for f in files):
         sys.exit(f"{folder.name}: library.jpg is missing")
-    extra = {p.name for p in folder.iterdir()} - {"theme.json"} - {f["name"] for f in files} - {m["name"] for m in moves} - {m["name"][:-3] + "json" for m in moves} - {x["name"] for x in sounds} - {m["sound"]["name"] for m in moves if "sound" in m}
+    extra = {p.name for p in folder.iterdir()} - {"theme.json"} - {f["name"] for f in files} - {m["name"] for m in moves} - {m["name"][:-3] + "json" for m in moves} - {x["name"] for x in sounds} - {m["sound"]["name"] for m in moves if "sound" in m} - ({"replay.png", "replay.json"} if replay else set())
     if extra:
         sys.exit(f"{folder.name}: what are {', '.join(sorted(extra))}?")
-    return {**{k: t[k] for k in ("id", "name", "line", "version", "min_build")}, "colours": t.get("colours", {}), "files": files, **({"sounds": sounds} if sounds else {}), **({"moves": moves} if moves else {})}
+    return {**{k: t[k] for k in ("id", "name", "line", "version", "min_build")}, "colours": t.get("colours", {}), "files": files, **({"sounds": sounds} if sounds else {}), **({"moves": moves} if moves else {}), **replay}
 
 def compact(x):  # rows of numbers on one line
     s = json.dumps(x, indent=1)
@@ -76,4 +84,4 @@ for t in themes:
     if t["id"] in was and was[t["id"]] != t and was[t["id"]]["version"] == t["version"]:
         print(f"note: {t['id']} changed but is still version {t['version']}")
 out.write_text(compact({"schema": 1, "serial": old["serial"] + 1, "themes": themes}) + "\n", encoding="utf-8", newline="\n")
-print(f"themes/index.json: {len(themes)} themes, number {old['serial'] + 1}, " + ", ".join(f"{t['name']} {sum(f['size'] for f in t['files'] + t.get('sounds', []) + t.get('moves', []) + [m['sound'] for m in t.get('moves', []) if 'sound' in m]) / 1e6:.1f} MB" for t in themes))
+print(f"themes/index.json: {len(themes)} themes, number {old['serial'] + 1}, " + ", ".join(f"{t['name']} {sum(f['size'] for f in t['files'] + t.get('sounds', []) + t.get('moves', []) + [m['sound'] for m in t.get('moves', []) if 'sound' in m] + ([t['replay']] if 'replay' in t else [])) / 1e6:.1f} MB" for t in themes))

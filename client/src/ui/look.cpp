@@ -82,7 +82,8 @@ void wear(const Wear& w, bool with_light) {
   if (!with_light) g_palette.c = w.c;
 }
 const Wear& worn() { return g_worn; }
-void worn_more(std::vector<themes::Move> m, std::vector<themes::Sound> s) {
+void worn_more(std::vector<themes::Move> m, std::vector<themes::Sound> s, themes::Replay r) {
+  g_worn.replay = std::move(r);
   g_worn.moves = std::move(m);
   g_worn.sounds = std::move(s);
   ambience().wear(g_worn.folder, g_worn.sounds, 1.5);

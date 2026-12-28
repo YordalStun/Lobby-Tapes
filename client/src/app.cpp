@@ -43,6 +43,7 @@
 #include "archive.h"
 #include "gl/games.h"
 #include "ui/overlay.h"
+#include "ui/replay_deck.h"
 #include "ui/packs_view.h"
 #include "ui/ambience.h"
 #include "ui/backdrop.h"
@@ -62,6 +63,7 @@ constexpr UINT WM_BENCH = WM_APP + 6;      // lParam: ui::BenchView* (owned by r
 constexpr UINT WM_THEMES = WM_APP + 42;    // the themes have news
 constexpr UINT WM_AFTER = WM_APP + 44;     // lParam: std::wstring* (owned by receiver): moments that came after the match
 constexpr UINT WM_LOOK = WM_APP + 43;      // the picture behind the pages is another one
+constexpr UINT WM_REPLAY = WM_APP + 45;    // lParam: ui::ReplayNews* (owned by receiver)
 constexpr UINT WM_PACKS = WM_APP + 41;     // the game pack store has news
 constexpr UINT WM_SERVER = WM_APP + 5;     // lParam: ServerState* (owned by receiver)
 enum { HK_MARKER = 1, HK_TOGGLE, HK_LIBRARY };
@@ -170,6 +172,11 @@ class App {
   ui::TrayState tray_state_ = ui::TrayState::Idle;
   HICON tray_icon_ = nullptr;
   ui::Badge badge_;
+  ui::ReplayDeck deck_;       // the instant replay
+  void set_deck();            // the settings, for it
+  void dress_deck();          // the theme
+  void deck_news(const ui::ReplayNews& n);
+  void deck_on();             // a game is being recorded and it's switched on
   CrewHub hub_;
   ui::CrewView crew_;
   ui::LibraryWindow library_;
@@ -277,6 +284,8 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   // Windows (--tray): stay quietly in the tray.
   if (!start_in_tray) SetTimer(hwnd_, TIMER_AFTER_SPLASH, after_setup || first ? 30 : 1900, nullptr);
   badge_.init(inst);
+  deck_.start(inst, hwnd_, WM_REPLAY);
+  set_deck();
   library_.create(inst, paths::recordings(cfg_).wstring(), widen(version_shown()));
   library_.set_archive_dir(paths::archive(cfg_).wstring());
   library_.set_storage_cap(storage_limit_gb(cfg_));
@@ -423,6 +432,7 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   }
   bench_cancel_ = true;
   if (rec_ && rec_->recording()) stop_recording("app closing");
+  deck_.stop();
   updater_.stop();
   after_.stop();
   packs_->stop();
@@ -496,6 +506,11 @@ LRESULT App::handle(UINT m, WPARAM wp, LPARAM lp) {
       if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) tray_menu();
       return 0;
     case WM_MARKER: on_marker(reinterpret_cast<Marker*>(lp)); return 0;
+    case WM_REPLAY: {
+      std::unique_ptr<ui::ReplayNews> n(reinterpret_cast<ui::ReplayNews*>(lp));
+      if (n) deck_news(*n);
+      return 0;
+    }
     case WM_ARCHIVE_MOVED: library_.refresh(); return 0;
     case WM_AFTER: {
       std::unique_ptr<std::wstring> t(reinterpret_cast<std::wstring*>(lp));
@@ -813,7 +828,9 @@ void App::start_recording(const Found& f) {
                    },
                    [r](const nlohmann::json& st) { r->set_extra("stats", st); });
   }
-  notify(L"Recording " + widen(f.game->name), L"Press " + widen(cfg_.hotkey_marker) + L" to mark a moment.");
+  deck_on();
+  notify(L"Recording " + widen(f.game->name), L"Press " + widen(cfg_.hotkey_marker) + L" to mark a moment." +
+         (cfg_.replay ? L"\n" + widen(cfg_.hotkey_replay) + L" shows the last 20 seconds." : L""));
   tray_update();
   update_status();
 }
@@ -821,6 +838,7 @@ void App::start_recording(const Found& f) {
 void App::stop_recording(const char* why) {
   if (!rec_) return;
   log_info("stopping recording: {}", why);
+  deck_.recording_over();
   archive_.set_in_game(false);
   if (adapter_) adapter_->stop();
   if (adapter_ && pack_ && current_.game == &other_ && adapter_->connected()) packs_->heard_now(pack_->id);
@@ -846,6 +864,53 @@ void App::stop_recording(const char* why) {
   });
   tray_update();
   update_status();
+}
+
+// ---------------------------------------------------------------- instant replay
+
+void App::set_deck() {
+  deck_.setup({cfg_.hotkey_replay, cfg_.hotkey_replay_back, cfg_.hotkey_replay_slow, cfg_.hotkey_replay_save, cfg_.replay_size, (float)cfg_.replay_x, (float)cfg_.replay_y, cfg_.replay_sound});
+}
+
+void App::dress_deck() {
+  const auto& w = ui::worn();
+  deck_.look({w.c, w.folder, w.replay, cfg_.animations && w.id != "low"});
+}
+
+void App::deck_on() {
+  if (!cfg_.replay || !rec_ || !current_.game) return;
+  rec_->set_replay(true);
+  const fs::path clips = cfg_.clips_dir.empty() ? paths::recordings(cfg_) / L"Clips" : fs::path(widen(cfg_.clips_dir));
+  deck_.recording(rec_->replay(), current_.hwnd, rec_->snapshot().id, widen(current_.game->name), clips);
+}
+
+void App::deck_news(const ui::ReplayNews& n) {
+  using W = ui::ReplayNews;
+  switch (n.what) {
+    case W::Changed:
+      cfg_.replay_size = n.size;
+      cfg_.replay_x = n.x;
+      cfg_.replay_y = n.y;
+      cfg_.replay_sound = n.sound;
+      save_config(paths::config_file(), cfg_);
+      settings_.set_cfg(cfg_);  // it saves its own copy: this has to be in it
+      break;
+    case W::Saved: {
+      const nlohmann::json clip = {{"file", narrow(n.file.wstring())}, {"start_ms", std::max<int64_t>(0, n.from_ms)}, {"end_ms", n.to_ms}, {"label", "Instant replay"}, {"audio", "Full mix"}};
+      auto add = [&](nlohmann::json l) {
+        if (!l.is_array()) l = nlohmann::json::array();
+        l.push_back(clip);
+        return l;
+      };
+      if (rec_ && rec_->recording() && rec_->snapshot().id == n.recording) rec_->set_extra("clips", add(rec_->snapshot().extra.value("clips", nlohmann::json())));
+      else edit_session(paths::recordings(cfg_) / widen(n.recording) / L"session.json", [&](Session& s) { s.extra["clips"] = add(s.extra.value("clips", nlohmann::json())); });
+      library_.refresh();
+      break;
+    }
+    case W::NotSaved: notify(L"The replay wasn't saved", widen(n.text)); break;
+    case W::KeyTaken: notify(L"Instant replay needs another key", L"Another app is using " + widen(n.text) + L". Choose others in Settings \u203a Hotkeys & markers."); break;
+    case W::NeedsBorderless: notify(L"Instant replay needs borderless", L"This game has the whole screen to itself. Set it to Borderless in its video settings."); break;
+  }
 }
 
 void App::add_manual_marker() {
@@ -995,11 +1060,12 @@ void App::wear_theme(const std::string& id, bool with_light) {
       if (ui::worn().id != "low") ui::wear({}, with_light);
       return;
     }
-    w = {id, t->folder, t->colours, t->moves, t->sounds};
+    w = {id, t->folder, t->colours, t->moves, t->sounds, t->replay};
     if (!t->whole) themes_->get(id);
   }
   worn_files_ = id == "low" ? 0 : themes_->item(id)->pages;
   ui::wear(w, with_light);
+  dress_deck();
 }
 
 void App::themes_changed() {
@@ -1009,7 +1075,10 @@ void App::themes_changed() {
     if (!t.shows && !t.needs_app) continue;  // without its picture there's nothing to pick
     cards.push_back({t.id, widen(t.name), widen(t.line), t.folder / L"library.jpg", t.whole, t.busy, t.needs_app, t.percent, widen(t.error)});
     if (t.id == cfg_.theme && cfg_.theme_picked) text = widen(t.name) + L": " + widen(t.line) + L"." + (t.busy ? std::format(L" Getting it: {}%", t.percent) : L"");
-    if (ui::worn().id == t.id) ui::worn_more(t.moves, t.sounds);
+    if (ui::worn().id == t.id) {
+      ui::worn_more(t.moves, t.sounds, t.replay);
+      dress_deck();
+    }
     if (ui::worn().id == t.id && t.pages != worn_files_) {  // more of it is here: the pictures start to move
       worn_files_ = t.pages;
       ui::backdrop().refresh();
@@ -1068,6 +1137,7 @@ void App::apply_settings(const Config& c) {
   const bool hotkeys_changed = c.hotkey_marker != cfg_.hotkey_marker || c.hotkey_toggle != cfg_.hotkey_toggle ||
                                c.hotkey_library != cfg_.hotkey_library;
   const bool dir_changed = paths::recordings(c) != paths::recordings(cfg_), archive_changed = c.archive_dir != cfg_.archive_dir;
+  const bool replay_changed = c.replay != cfg_.replay;
   cfg_ = c;
   ui::backdrop().set_calm(!cfg_.animations);
   ui::ambience().set(cfg_.sounds, cfg_.sound_volume);
@@ -1080,6 +1150,11 @@ void App::apply_settings(const Config& c) {
     ok &= register_hotkey(hwnd_, HK_TOGGLE, cfg_.hotkey_toggle);
     ok &= register_hotkey(hwnd_, HK_LIBRARY, cfg_.hotkey_library);
     if (!ok) notify(L"Hotkey not available", L"Another app is using one of those keys. Try a different combination.");
+  }
+  set_deck();
+  dress_deck();
+  if (rec_ && rec_->recording()) {  // switched on or off in the middle of a game
+    if (replay_changed) cfg_.replay ? deck_on() : (rec_->set_replay(false), deck_.recording_over());
   }
   library_.set_archive_dir(paths::archive(cfg_).wstring());
   library_.set_storage_cap(storage_limit_gb(cfg_));
@@ -1302,6 +1377,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       Log::init(paths::logs(), "screenshots");
       int rc = run_screenshots(inst, argv[i + 1]);
       std::printf("screenshots %s\n", rc == 0 ? "saved" : "FAILED");
+      Log::shutdown();
+      return rc;
+    }
+    if (a == L"--replay-shots" && i + 1 < argc) {
+      attach_console();
+      SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+      CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+      Log::init(paths::logs(), "replay-shots");
+      const int rc = run_replay_shots(argv[i + 1]);
       Log::shutdown();
       return rc;
     }

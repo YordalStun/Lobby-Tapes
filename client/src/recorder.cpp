@@ -206,6 +206,7 @@ bool Recorder::start(const RecordTarget& t, const Config& cfg, std::string* err)
     enc->open(cfg.aac_kbps, [this, stream](AVPacket* p) {
       std::lock_guard lk(part_mu_);
       if (part_ && part_->mux) part_->mux->write(stream, p, {1, kAudioRate}, part_->audio_offset);
+      if (stream == 1) ring_->sound(p);  // the full mix
     });
     audio_.push_back(std::move(enc));
   }
@@ -291,6 +292,7 @@ bool Recorder::open_part(int w, int h, std::string* err) {
     session_.files.push_back(part->file);
     save_session_locked();
   }
+  ring_->begin(part->video->ctx(), audio_[0]->ctx());
   std::lock_guard lk(part_mu_);
   part_ = std::move(part);
   return true;
@@ -336,7 +338,10 @@ void Recorder::video_loop() {
     const bool fresh = capture_.grab(p->video->canvas(), p->video->width(), p->video->height());
     if (!fresh) ++dup_frames_;
     const int64_t off = p->first_frame;
-    p->video->encode(pts, [&](AVPacket* pkt) { p->mux->write(0, pkt, p->video->ctx()->time_base, off); });
+    p->video->encode(pts, [&](AVPacket* pkt) {
+      p->mux->write(0, pkt, p->video->ctx()->time_base, off);
+      ring_->picture(pkt);
+    });
     ++frames_;
     // If several frames were missed (system stall), skip ahead rather than burst.
     last_pts = pts;

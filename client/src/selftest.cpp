@@ -3,6 +3,7 @@
 #include "selftest.h"
 #include "selftest_clip.h"
 #include "selftest_packs.h"
+#include "selftest_replay.h"
 #include "selftest_themes.h"
 #include <windows.h>
 #include <algorithm>
@@ -770,6 +771,8 @@ int run_selftest(SelftestKind kind) {
   check_ready_at_once(fs::temp_directory_path() / L"LobbyTapesReady", rep);
   clips(kind == SelftestKind::Everything);
 
+  if (kind == SelftestKind::Everything)
+    check_replay(fs::temp_directory_path() / L"LobbyTapesReplay", [&](bool ok, const std::string& what, bool required) { rep.check(ok, what, required); });
   rep.check(parse_hotkey("Ctrl+Alt+M").has_value() && !parse_hotkey("Ctrl+Banana").has_value(), "hotkey parsing");
   HICON ic = ui::make_tray_icon(ui::TrayState::Recording, 32);
   rep.check(ic != nullptr, "Direct2D draws the tray icon");

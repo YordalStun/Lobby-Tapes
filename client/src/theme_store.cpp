@@ -12,7 +12,7 @@ namespace gl {
 namespace {
 
 // The same two places as the game packs: what everybody has, and the branch we work on while it's newer.
-constexpr const char* kRefs[] = {"HEAD", "claude/elegant-bardeen-ut4kdd"};
+constexpr const char* kRefs[] = {"HEAD", "claude/modest-feynman-uxmi4z"};
 constexpr int64_t kEvery = 6 * 3600'000;
 
 HttpResult fetch(const std::string& ref, const std::string& file, int timeout_ms) {
@@ -37,6 +37,7 @@ std::vector<themes::File> all_files(const themes::Theme& t) {  // what you see f
     l.push_back(m.file);
     if (!m.sound.name.empty()) l.push_back(m.sound);
   }
+  if (!t.replay.picture.name.empty()) l.push_back(t.replay.picture);
   return l;
 }
 
@@ -240,6 +241,7 @@ ThemeStore::Item ThemeStore::describe(const themes::Theme& t) const {
   std::erase_if(i.moves, [&](auto& m) { return !has(m.file); });  // only the ones that are here
   for (auto& m : i.moves) if (!m.sound.name.empty() && !has(m.sound)) m.sound = {};
   std::erase_if(i.sounds, [&](auto& s) { return !has(s.file); });
+  if (!i.replay.picture.name.empty() && !has(i.replay.picture)) i.replay = {};
   const auto* f = t.file("library.jpg");
   i.shows = f && has(*f);
   i.busy = busy_.contains(t.id);

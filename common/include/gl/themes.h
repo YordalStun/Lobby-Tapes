@@ -47,6 +47,29 @@ struct Sound {
   File file;
 };
 
+// How the instant replay opens over a game: pieces of the theme (leaves, a shoal) cut out of one picture. They fly across the
+// deck while the video comes out behind them, and some stay lying on its edge. In parts of the deck: 0, 0 is its left upper
+// corner, 1, 1 its right lower one. A theme without it: the deck has its colours, and simply comes up.
+struct Flight {                 // one moment of a piece on its way
+  float t = 0;                  // 0..1
+  float x = 0, y = 0;           // its middle
+  float wide = 0.1f;            // in deck widths
+  float turn = 0, seen = 1;     // degrees, 0..1
+};
+struct Piece {
+  float x = 0, y = 0, w = 0, h = 0;  // where it is in the picture, in its pixels
+  float after = 0, takes = 0.5f;     // seconds
+  bool stays = false;                // it lies there as long as the replay is open
+  std::vector<Flight> way;
+};
+struct Replay {
+  File picture;                 // without a name: there is none
+  bool across = false;          // the video comes from the left; otherwise from below
+  float reveal_after = 0.06f, reveal_takes = 0.3f;
+  std::vector<Piece> pieces;
+};
+Flight flight_at(const Piece& p, float seconds);  // seen = 0 before and after, unless it stays
+
 struct Theme {
   std::string id, name, line;   // "forest", "Forest", "Morning light between the trees"
   int version = 0, min_build = 0;
@@ -54,6 +77,7 @@ struct Theme {
   std::vector<File> files;
   std::vector<Move> moves;
   std::vector<Sound> sounds;
+  Replay replay;
   int64_t size() const;
   const Move* move(std::string_view from, std::string_view to) const { for (auto& m : moves) if (m.from == from && m.to == to) return &m; return nullptr; }
   const File* file(std::string_view name) const { for (auto& f : files) if (f.name == name) return &f; return nullptr; }

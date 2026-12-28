@@ -34,6 +34,7 @@ add_executable(LobbyTapes WIN32
   src/scaler.cpp
   src/d3d.cpp
   src/film.cpp
+  src/gpu_decode.cpp
   src/game_detect.cpp
   src/hotkeys.cpp
   src/http.cpp
@@ -45,10 +46,14 @@ add_executable(LobbyTapes WIN32
   src/paths.cpp
   src/pictures.cpp
   src/recorder.cpp
+  src/replay_film.cpp
+  src/replay_ring.cpp
+  src/replay_sound.cpp
   src/screenshots.cpp
   src/selftest.cpp
   src/selftest_clip.cpp
   src/selftest_packs.cpp
+  src/selftest_replay.cpp
   src/selftest_themes.cpp
   src/server_link.cpp
   src/sync.cpp
@@ -76,6 +81,7 @@ add_executable(LobbyTapes WIN32
   src/ui/overlay.cpp
   src/ui/packs_view.cpp
   src/ui/player.cpp
+  src/ui/replay_deck.cpp
   src/ui/crew_view.cpp
   src/ui/crew_join.cpp
   src/ui/crew_pages.cpp
@@ -96,7 +102,7 @@ set_source_files_properties(res/app.rc PROPERTIES INCLUDE_DIRECTORIES "${GL_GEN_
 target_compile_options(LobbyTapes PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 target_link_options(LobbyTapes PRIVATE -municode)
 target_link_libraries(LobbyTapes PRIVATE gl_common gl_ffmpeg
-  d3d11 dxgi d2d1 dxguid dwrite windowscodecs runtimeobject
+  d3d11 dxgi dcomp d2d1 dxguid dwrite windowscodecs runtimeobject
   mmdevapi ole32 oleaut32 uuid avrt ksuser winmm
   winhttp bcrypt ncrypt version psapi mfplat mfplay mfreadwrite mfuuid propsys crypt32 comctl32 comdlg32 uxtheme dwmapi shcore shell32 user32 gdi32 advapi32 iphlpapi ws2_32 rstrtmgr)
 

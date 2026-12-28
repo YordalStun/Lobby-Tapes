@@ -21,6 +21,8 @@ json config_to_json(const Config& c) {
   j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"mic_mono", c.mic_mono}, {"aac_kbps", c.aac_kbps}};
   j["storage"] = {{"recordings_dir", c.recordings_dir}, {"archive_dir", c.archive_dir}, {"archive_cap_gb", c.archive_cap_gb},
                   {"cap_gb", c.storage_cap_gb}, {"retention_days", c.retention_days}};
+  j["replay"] = {{"enabled", c.replay}, {"hotkey", c.hotkey_replay}, {"hotkey_back", c.hotkey_replay_back}, {"hotkey_slow", c.hotkey_replay_slow},
+                 {"hotkey_save", c.hotkey_replay_save}, {"size", c.replay_size}, {"x", c.replay_x}, {"y", c.replay_y}, {"sound", c.replay_sound}};
   j["markers"] = {{"hotkey_marker", c.hotkey_marker}, {"hotkey_toggle", c.hotkey_toggle},
                   {"hotkey_library", c.hotkey_library}, {"badge_enabled", c.badge_enabled},
                   {"badge_sound", c.badge_sound}, {"highlight_pre_s", c.highlight_pre_s},
@@ -92,6 +94,13 @@ Config config_from_json(const json& j) {
   get(g, "auto_update", c.auto_update);
   get(g, "theme", c.theme); get(g, "theme_picked", c.theme_picked); get(g, "animations", c.animations); get(g, "sounds", c.sounds); get(g, "sound_volume", c.sound_volume);
   c.sound_volume = std::clamp(c.sound_volume, 0, 100);
+  json rp = j.value("replay", json::object());
+  get(rp, "enabled", c.replay); get(rp, "hotkey", c.hotkey_replay); get(rp, "hotkey_back", c.hotkey_replay_back);
+  get(rp, "hotkey_slow", c.hotkey_replay_slow); get(rp, "hotkey_save", c.hotkey_replay_save); get(rp, "size", c.replay_size);
+  get(rp, "x", c.replay_x); get(rp, "y", c.replay_y); get(rp, "sound", c.replay_sound);
+  if (c.replay_size != "s" && c.replay_size != "l") c.replay_size = "m";
+  if (!(c.replay_x >= 0 && c.replay_x <= 1)) c.replay_x = 1;
+  if (!(c.replay_y >= 0 && c.replay_y <= 1)) c.replay_y = 0.2;
   json cl = j.value("clips", json::object());
   get(cl, "dir", c.clips_dir); get(cl, "quality", c.clip_quality); get(cl, "format", c.clip_format);
 

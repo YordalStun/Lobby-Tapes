@@ -75,6 +75,42 @@ std::optional<Move> read_move(const json& j) {
   return m;
 }
 
+// One that can't be read is no reason to do without the theme: then the replay just opens plainly.
+Replay read_replay(const json& j) {
+  Replay r;
+  if (!j.is_object()) return {};
+  auto f = file(j);
+  const auto l = j.find("pieces");
+  if (!f || l == j.end() || !l->is_array() || l->size() > 60) return {};
+  r.picture = std::move(*f);
+  if (const auto a = j.find("across"); a != j.end()) r.across = a->is_boolean() && a->get<bool>();
+  std::vector<float> v;
+  if (const auto a = j.find("reveal"); a != j.end()) {
+    if (!numbers(*a, 2, 0, 2, &v)) return {};
+    r.reveal_after = v[0], r.reveal_takes = std::max(0.01f, v[1]);
+  }
+  for (auto& p : *l) {
+    if (!p.is_object() || !p.contains("at") || !p.contains("time") || !p.contains("way") || !p["way"].is_array() || p["way"].size() > 200) return {};
+    Piece one;
+    v.clear();
+    if (!numbers(p["at"], 4, 0, 8192, &v) || v[2] < 1 || v[3] < 1) return {};
+    one.x = v[0], one.y = v[1], one.w = v[2], one.h = v[3];
+    v.clear();
+    if (!numbers(p["time"], 2, 0, 3, &v)) return {};
+    one.after = v[0], one.takes = std::max(0.01f, v[1]);
+    if (const auto s = p.find("stays"); s != p.end()) one.stays = s->is_boolean() && s->get<bool>();
+    for (auto& w : p["way"]) {
+      v.clear();
+      if (!numbers(w, 6, -2000, 2000, &v) || v[0] < 0 || v[0] > 1 || std::fabs(v[1]) > 5 || std::fabs(v[2]) > 5 || v[3] < 0.001f || v[3] > 5 || v[5] < 0 || v[5] > 1 ||
+          (!one.way.empty() && v[0] <= one.way.back().t)) return {};
+      one.way.push_back({v[0], v[1], v[2], v[3], v[4], v[5]});
+    }
+    if (one.way.empty()) return {};
+    r.pieces.push_back(std::move(one));
+  }
+  return r;
+}
+
 std::optional<Theme> read(const json& j) {
   if (!j.is_object()) return std::nullopt;
   Theme t;
@@ -102,6 +138,7 @@ std::optional<Theme> read(const json& j) {
     for (auto& x : *l)
       if (auto one = x.is_object() ? file(x) : std::nullopt; one && place(text(x, "place", 20)))
         if (const auto p = text(x, "place", 20); std::none_of(t.sounds.begin(), t.sounds.end(), [&](auto& o) { return o.place == p; })) t.sounds.push_back({p, std::move(*one)});
+  if (const auto r = j.find("replay"); r != j.end()) t.replay = read_replay(*r);
   if (!t.file("library.jpg")) return std::nullopt;  // there has to be something to show
   return t;
 }
@@ -113,6 +150,7 @@ int64_t Theme::size() const {
   for (auto& f : files) n += f.size;
   for (auto& s : sounds) n += s.file.size;
   for (auto& m : moves) n += m.file.size + m.sound.size;
+  n += replay.picture.size;
   return n;
 }
 
@@ -133,6 +171,21 @@ Pose pose_at(const std::vector<Pose>& p, float t) {
   const float k = at - (float)i;
   auto m = [&](float a, float b) { return a + (b - a) * k; };
   return {m(p[i].scale, p[n].scale), m(p[i].x, p[n].x), m(p[i].y, p[n].y), m(p[i].dx, p[n].dx), m(p[i].dy, p[n].dy)};
+}
+
+Flight flight_at(const Piece& p, float s) {
+  Flight none;
+  none.seen = 0;
+  const float t = (s - p.after) / p.takes;
+  if (p.way.empty() || t < 0 || (t > 1 && !p.stays)) return none;
+  size_t i = 0;
+  while (i + 1 < p.way.size() && p.way[i + 1].t <= t) ++i;
+  const auto& a = p.way[i];
+  if (i + 1 >= p.way.size() || t <= a.t) return a;
+  const auto& b = p.way[i + 1];
+  const float k = (t - a.t) / (b.t - a.t);
+  auto m = [&](float x, float y) { return x + (y - x) * k; };
+  return {t, m(a.x, b.x), m(a.y, b.y), m(a.wide, b.wide), m(a.turn, b.turn), m(a.seen, b.seen)};
 }
 
 float value_at(const std::vector<float>& v, float t, float without) {

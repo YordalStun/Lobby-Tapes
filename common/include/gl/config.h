@@ -52,6 +52,16 @@ struct Config {
   int highlight_pre_s = 30;
   int highlight_post_s = 10;
 
+  // Instant replay: the last 20 seconds, over the game
+  bool replay = false;               // off until it's asked for: then nobody loses a key or memory to it
+  std::string hotkey_replay = "Ctrl+Alt+X";   // shows and hides it
+  std::string hotkey_replay_back = "Ctrl+Alt+B";  // these three only while it's open
+  std::string hotkey_replay_slow = "Ctrl+Alt+S";
+  std::string hotkey_replay_save = "Ctrl+Alt+C";
+  std::string replay_size = "m";     // s | m | l
+  double replay_x = 1, replay_y = 0.2;  // where it is, 0..1 of the room there is: the same place on every screen
+  bool replay_sound = true;
+
   // Archive (compress later)
   std::string archive_codec = "av1"; // av1 | hevc | h264 | vvc
   int archive_quality = 30;

@@ -425,6 +425,20 @@ jobs:
           Select-String -Path "$env:LOCALAPPDATA\LobbyTapes\logs\screenshots.log" -Pattern "ERROR|FAILED|theme|t\d-" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "screenshots failed ($($p.ExitCode))" }
 
+      - name: The instant replay over a game, in every theme, size and on a few screens
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ./client/LobbyTapes.exe)) { Write-Host "Client not built yet"; exit 0 }
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          foreach ($look in "forest", "deep-sea", "") {
+            $env:LOBBYTAPES_LOOK = if ($look) { (Resolve-Path "src/themes/$look").Path } else { "" }
+            $p = Start-Process ./client/LobbyTapes.exe -ArgumentList "--replay-shots","$env:RUNNER_TEMP\shots\replay" -PassThru -NoNewWindow
+            if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; throw "the replay pictures took too long" }
+            Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\replay-shots.log" -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { throw "no pictures of the replay ($($p.ExitCode))" }
+          }
+
       - name: Upload screenshots
         if: success() || failure()
         uses: actions/upload-artifact@v4

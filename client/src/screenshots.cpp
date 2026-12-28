@@ -23,6 +23,7 @@
 #include "ui/gfx.h"
 #include "crew_hub.h"
 #include "demo_crew.h"
+#include "selftest_replay.h"
 #include "ui/library.h"
 #include "ui/setup.h"
 #include "update_fetch.h"
@@ -33,20 +34,6 @@
 
 namespace gl {
 using Microsoft::WRL::ComPtr;
-
-namespace {
-
-void pump(int ms) {
-  const DWORD end = GetTickCount() + ms;
-  MSG m;
-  while (GetTickCount() < end) {
-    while (GetTickCount() < end && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
-      TranslateMessage(&m);
-      DispatchMessageW(&m);
-    }
-    Sleep(15);
-  }
-}
 
 bool save_png(HBITMAP bmp, int w, int h, const fs::path& file) {
   ComPtr<IWICImagingFactory> f;
@@ -62,6 +49,20 @@ bool save_png(HBITMAP bmp, int w, int h, const fs::path& file) {
          SUCCEEDED(enc->Initialize(st.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(enc->CreateNewFrame(&fr, nullptr)) &&
          SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&pf)) &&
          SUCCEEDED(fr->WriteSource(wb.Get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+}
+
+namespace {
+
+void pump(int ms) {
+  const DWORD end = GetTickCount() + ms;
+  MSG m;
+  while (GetTickCount() < end) {
+    while (GetTickCount() < end && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&m);
+      DispatchMessageW(&m);
+    }
+    Sleep(15);
+  }
 }
 
 // Every picture that's tried is counted here, so adding one never needs a number changed at the end.
@@ -328,7 +329,7 @@ static std::optional<ui::Wear> look_for_tests() {
   if (!GetEnvironmentVariableW(L"LOBBYTAPES_LOOK", b, MAX_PATH)) return std::nullopt;
   const fs::path dir = b;
   const auto x = themes::read_index(read_file(dir.parent_path() / L"index.json").value_or(""));
-  if (x) for (auto& t : x->themes) if (widen(t.id) == dir.filename().wstring()) return ui::Wear{t.id, dir, t.colours, t.moves, t.sounds};
+  if (x) for (auto& t : x->themes) if (widen(t.id) == dir.filename().wstring()) return ui::Wear{t.id, dir, t.colours, t.moves, t.sounds, t.replay};
   log_warn("no theme in {}", narrow(dir.wstring()));
   return std::nullopt;
 }
@@ -668,6 +669,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     DestroyWindow(packs.hwnd());
   }
   Config cfg = Config::defaults();
+  cfg.replay = true;  // its keys are on the page too
   {
     // Settings as a page of the Library (how the app shows them).
     ui::SettingsWindow inset;
@@ -762,6 +764,14 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   lib.show_game("lol");
   saved += shoot(lib.hwnd(), out / L"s5-restart-to-update.png");
   return saved == g_tried ? 0 : 1;
+}
+
+int run_replay_shots(const fs::path& out) {
+  std::error_code ec;
+  fs::create_directories(out, ec);
+  const auto look = look_for_tests();
+  if (look) ui::wear(*look, false);
+  return replay_pictures(out, look ? look->id : "low") ? 0 : 1;
 }
 
 }  // namespace gl

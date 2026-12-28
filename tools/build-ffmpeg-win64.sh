@@ -20,8 +20,9 @@ JOBS="${JOBS:-$(nproc)}"
 CROSS="${CROSS:-x86_64-w64-mingw32}"
 
 # Bump when the configure flags change, so cached builds are redone.
-RECIPE=6  # 3: Windows threads, winpthread linked in. 4: D3D11 hardware decoding (overnight compression)
+RECIPE=7  # 3: Windows threads, winpthread linked in. 4: D3D11 hardware decoding (overnight compression)
           # 5: SVT-AV1 and VVenC encoders, H.266 decoding. 6: ffmpeg.exe and ffprobe.exe for the server
+          # 7: AV1 on the graphics card, for the instant replay of an AV1 recording
 STAMP="$OUT/.stamp-$FFMPEG_VERSION-r$RECIPE"
 if [ -f "$STAMP" ]; then
   echo "FFmpeg $FFMPEG_VERSION already built in $OUT"; exit 0
@@ -80,8 +81,8 @@ PKG_CONFIG_PATH="$NVPREFIX/lib/pkgconfig:$CODECS/lib/pkgconfig" ./configure \
   --enable-ffnvcodec --enable-nvenc --enable-libsvtav1 --enable-libvvenc \
   --enable-d3d11va --enable-mediafoundation \
   --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc,h264_mf,hevc_mf,libsvtav1,libvvenc,aac,wrapped_avframe \
-  --enable-decoder=h264,hevc,vvc,aac,rawvideo \
-  --enable-hwaccel=h264_d3d11va,hevc_d3d11va,h264_d3d11va2,hevc_d3d11va2 \
+  --enable-decoder=h264,hevc,vvc,av1,aac,rawvideo \
+  --enable-hwaccel=h264_d3d11va,hevc_d3d11va,h264_d3d11va2,hevc_d3d11va2,av1_d3d11va,av1_d3d11va2 \
   --enable-muxer=matroska,mp4,mov,null,streamhash \
   --enable-demuxer=matroska,mov,rawvideo \
   --enable-parser=h264,hevc,vvc,av1,aac \

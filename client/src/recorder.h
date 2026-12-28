@@ -11,8 +11,10 @@
 #include "d3d.h"
 #include "gl/config.h"
 #include "gl/live_mix.h"
+#include "gl/replay_layout.h"
 #include "gl/session.h"
 #include "muxer.h"
+#include "replay_ring.h"
 #include "video_encoder.h"
 
 namespace gl {
@@ -40,6 +42,9 @@ class Recorder {
   void set_extra(const std::string& key, const nlohmann::json& value);
   Session snapshot() const;
   fs::path folder() const { return dir_; }
+  // The last seconds of it, for the instant replay. It remembers them from set_replay(true) on.
+  std::shared_ptr<ReplayRing> replay() const { return ring_; }
+  void set_replay(bool on) { ring_->on(on); }
   std::string status_line() const;  // "Recording 12:03 · h264_nvenc · 1920x1080"
 
  private:
@@ -67,6 +72,7 @@ class Recorder {
 
   mutable std::mutex part_mu_;  // guards part_ (audio sinks write into it)
   std::unique_ptr<Part> part_;
+  std::shared_ptr<ReplayRing> ring_ = std::make_shared<ReplayRing>(replay::kLength);
   int part_count_ = 0;
 
   mutable std::mutex session_mu_;
