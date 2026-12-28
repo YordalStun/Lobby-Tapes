@@ -4,10 +4,16 @@ import SwiftUI
 
 struct JoinView: View {
   @EnvironmentObject var m: Model
-  @State var line = "", name = "", user = "", password = "", crewName = ""
+  @State var line = ""
+  @State var name = ""
+  @State var user = ""
+  @State var password = ""
+  @State var crewName = ""
   @State var door: Crew.Door?
   @State var info: Crew.Info?
-  @State var again = false, busy = false, error = ""
+  @State var again = false
+  @State var busy = false
+  @State var error = ""
   @State var ticket: Crew.Ticket?
   @State var waiting: Task<Void, Never>?
 

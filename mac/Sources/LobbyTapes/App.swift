@@ -154,7 +154,8 @@ struct MatchView: View {
   let back: () -> Void
   @State var player = AVPlayer()
   @State var track = 0
-  @State var from = 0.0, to = 30.0
+  @State var from = 0.0
+  @State var to = 30.0
   @State var sure = false
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
