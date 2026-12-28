@@ -1,0 +1,47 @@
+name: Mac
+
+# The Mac port, by itself: it has nothing to do with the Windows build and never releases anything.
+on:
+  push:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compile
+        run: cd mac && swift build --build-tests 2>&1 | tee build.log | grep -vE '^\[[0-9]+/' ; exit ${PIPESTATUS[0]}
+      - name: The crew's server, to test against
+        id: server
+        continue-on-error: true
+        run: |
+          brew install -q ninja openssl@3 || true
+          cmake -S . -B build/mac -G Ninja -DGL_CLIENT=OFF -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+          cmake --build build/mac --target gl_server
+          echo "LT_SERVER=$PWD/build/mac/server/gl_server" >> "$GITHUB_ENV"
+      - name: Tests
+        run: cd mac && swift test 2>&1 | tail -80; exit ${PIPESTATUS[0]}
+      - name: The app
+        run: mac/bundle.sh
+      - name: It opens and stays open
+        run: |
+          A="mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes"
+          for t in Library Crew Settings; do
+            LT_TAB=$t "$A" & P=$!
+            sleep 8
+            kill -0 $P || { echo "it closed by itself"; exit 1; }
+            screencapture -x "mac/out/$t.png" || true
+            kill $P; wait $P || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LobbyTapes-mac
+          path: |
+            mac/out/*.zip
+            mac/out/*.png

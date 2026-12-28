@@ -4,6 +4,7 @@ on:
   push:
     branches: ["**"]
     tags: ["build-*"]   # a tag named build-<number> on a commit makes it a release, see the last job
+    paths-ignore: ["mac/**", ".github/workflows/mac.yml"]  # the Mac port has its own build (doesn't count for tags)
   pull_request:
   workflow_dispatch:
     inputs:
