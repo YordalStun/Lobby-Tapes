@@ -36,6 +36,20 @@ final class Playing: ObservableObject {
     let sound = player.currentItem?.tracks.filter { $0.assetTrack?.mediaType == .audio } ?? []
     for (i, t) in sound.enumerated() { t.isEnabled = i == n }
   }
+  /// All these tracks together, each as loud as you like: the clip editor.
+  func mix(_ v: [Int: Float]) {
+    guard let i = player.currentItem else { return }
+    let sound = i.tracks.filter { $0.assetTrack?.mediaType == .audio }, m = AVMutableAudioMix()
+    m.inputParameters = sound.enumerated().compactMap { n, t in
+      t.isEnabled = v[n] != nil
+      guard let a = t.assetTrack else { return nil }
+      let p = AVMutableAudioMixInputParameters(track: a)
+      p.setVolume(v[n] ?? 0, at: .zero)
+      return p
+    }
+    i.audioMix = m
+  }
+  func noMix(_ track: Int) { player.currentItem?.audioMix = nil; hear(track) }
   func toggle() { until = nil; if player.rate > 0 { player.pause(); on = false } else { player.play(); on = true } }
   func seek(_ s: Double) { now = max(0, s); player.seek(to: CMTime(seconds: max(0, s), preferredTimescale: 600), toleranceBefore: CMTime(value: 1, timescale: 20), toleranceAfter: CMTime(value: 1, timescale: 20)) }
   func close() { player.pause(); player.replaceCurrentItem(with: nil); file = nil; on = false }
@@ -51,6 +65,16 @@ struct MatchPage: View {
   @State var b = 30.0
   @State var sure = false
   @State var big = false
+  @State var loud: [Int: Float] = [:]  // the mixer: what isn't in it is at full
+  @State var off: Set<Int> = []
+  /// Each sound by itself. The full mix and "Everything but your mic" have the others in them, so they'd be heard twice.
+  var faders: [Int] {
+    let t = (s.raw["tracks"] as? [Json] ?? []).map { $0["source"] as? String ?? "" }, own = t.indices.filter { !["mix", "speakers"].contains(t[$0]) }
+    return own.isEmpty ? Array(t.indices.prefix(1)) : own
+  }
+  /// "Rest of system" has Discord in it, so it starts silent, as on Windows.
+  func rest(_ n: Int) -> Bool { ((s.raw["tracks"] as? [Json] ?? [])[n]["source"] as? String) == "system" }
+  var volumes: [Int: Float] { Dictionary(uniqueKeysWithValues: faders.map { ($0, off.contains($0) ? 0 : loud[$0] ?? (rest($0) ? 0 : 1)) }) }
   var total: Double { max(1, Double(s.durationMs) / 1000) }
 
   var body: some View {
@@ -70,12 +94,15 @@ struct MatchPage: View {
           controls
           if nav.clipping { ClipStrip(s: s, now: p.now, total: total, a: $a, b: $b) { p.seek($0) }; save }
         }
-        if !nav.clipping && !big { side.frame(width: 300) }
+        if nav.clipping { MixerPanel(names: s.trackNames, faders: faders, volumes: volumes, loud: $loud, off: $off).frame(width: CGFloat(max(2, faders.count)) * 84 + 28) }
+        else if !big { side.frame(width: 300) }
       }
     }.padding(24).frame(maxHeight: .infinity, alignment: .top)
       .onAppear { if let v = s.video, !Demo.on { p.open(v, track: track) } }
       .onDisappear { p.close(); m.watching = false }
       .onChange(of: p.on) { m.watching = $0 }
+      .onChange(of: volumes) { if nav.clipping { p.mix($0) } }
+      .onChange(of: nav.clipping) { if $0 { p.mix(volumes) } else { p.noMix(track) } }
       .confirmationDialog("Delete this \(s.gameName) recording?", isPresented: $sure) { Button("Move to the Trash", role: .destructive) { p.close(); nav.go(.init(place: .game, game: s.gameId)); m.delete(s) } }
   }
 
@@ -110,7 +137,7 @@ struct MatchPage: View {
       Text("Clip \(Text(length(Int(a * 1000))).bold()) to \(Text(length(Int(b * 1000))).bold()), \(length(Int((b - a) * 1000))) long").foregroundStyle(muted)
       Spacer()
       Button("Preview clip") { p.seek(a); p.until = b; p.player.play() }.buttonStyle(.pill)
-      Button("Save clip") { Task { await m.clip(s, from: Int(a * 1000), to: Int(b * 1000)) } }.buttonStyle(.mainPill)
+      Button("Save clip") { Task { await m.clip(s, from: Int(a * 1000), to: Int(b * 1000), volumes: volumes) } }.buttonStyle(.mainPill)
     }
   }
 
@@ -148,6 +175,48 @@ struct MatchPage: View {
   func video(of s: Session) -> String {
     let f = (s.raw["files"] as? [Json])?.first, w = f?["width"] as? Int ?? 0, h = f?["height"] as? Int ?? 0
     return "\(w)\u{00D7}\(h) \u{00B7} \((s.raw["encoder"] as? String ?? "").hasPrefix("hevc") ? "H.265" : "H.264")"
+  }
+}
+
+/// How loud each sound is in the clip. You hear every change while it plays, and it's saved the way it sounds.
+struct MixerPanel: View {
+  let names: [String], faders: [Int], volumes: [Int: Float]
+  @Binding var loud: [Int: Float]
+  @Binding var off: Set<Int>
+  var body: some View {
+    Card {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Sound").font(.system(size: 16, weight: .semibold))
+        HStack(spacing: 8) {
+          ForEach(faders, id: \.self) { n in
+            VStack(spacing: 10) {
+              Text(n < names.count ? names[n] : "?").font(.system(size: 12.5, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2, reservesSpace: true).foregroundStyle(off.contains(n) ? muted : ink)
+              Fader(value: Binding(get: { loud[n] ?? volumes[n] ?? 1 }, set: { loud[n] = $0; off.remove(n) }), off: off.contains(n)).frame(height: 190)
+              Text("\(Int(((volumes[n] ?? 0) * 100).rounded()))%").font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+              Button { Look.shared.ambience.play("tap"); if off.contains(n) { off.remove(n) } else { off.insert(n) } } label: { Image(systemName: off.contains(n) || volumes[n] == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 34, height: 24).contentShape(Rectangle()) }.buttonStyle(.plain)
+            }.padding(.vertical, 12).frame(maxWidth: .infinity).background(panel2.opacity(0.7), in: RoundedRectangle(cornerRadius: 11))
+          }
+        }
+        Text("You hear every change while it plays. The clip is saved the way it sounds.").font(.system(size: 12.5)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+        if loud.count + off.count > 0 { Button("Put it back") { loud = [:]; off = [] }.buttonStyle(Link()) }
+      }
+    }
+  }
+}
+struct Fader: View {
+  @Binding var value: Float
+  let off: Bool
+  var body: some View {
+    GeometryReader { g in
+      let h = g.size.height - 22, y = CGFloat(1 - value) * h
+      ZStack(alignment: .top) {
+        Capsule().fill(.black.opacity(0.75)).frame(width: 7).frame(maxHeight: .infinity)
+        Capsule().fill(off ? AnyShapeStyle(muted.opacity(0.4)) : AnyShapeStyle(LinearGradient(colors: [accent2, accent], startPoint: .top, endPoint: .bottom))).frame(width: 7, height: max(0, g.size.height - y - 11)).offset(y: y + 11)
+        RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: [.white, Color(hex: "#cfccdd")], startPoint: .top, endPoint: .bottom)).frame(width: 36, height: 22).overlay(Rectangle().fill(.black.opacity(0.6)).frame(width: 20, height: 1.5)).shadow(color: .black.opacity(0.5), radius: 3, y: 2).offset(y: y)
+      }.frame(maxWidth: .infinity).contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { value = Float(min(max(1 - ($0.location.y - 11) / h, 0), 1)) })
+        .onTapGesture(count: 2) { value = 1 }
+    }
   }
 }
 

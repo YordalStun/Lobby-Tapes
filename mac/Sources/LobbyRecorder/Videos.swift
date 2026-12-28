@@ -55,3 +55,71 @@ public enum Videos {
     }
   }
 }
+
+extension Videos {
+  /// A clip with its sound mixed the way you set it: `volumes` says how loud each sound track is (by its place in the file).
+  /// The picture is copied as it is.
+  public static func mixedClip(_ video: URL, fromMs: Int, toMs: Int, volumes: [Int: Float], to file: URL) async throws {
+    let a = AVURLAsset(url: video), len = try await a.load(.duration)
+    let start = CMTime(value: CMTimeValue(max(0, fromMs)), timescale: 1000), end = CMTimeMinimum(len, CMTime(value: CMTimeValue(toMs), timescale: 1000))
+    guard let v = try await a.loadTracks(withMediaType: .video).first, let shape = try await v.load(.formatDescriptions).first else { throw Say("There's no video in it.") }
+    let sound = try await a.loadTracks(withMediaType: .audio).enumerated().filter { (volumes[$0.offset] ?? 0) > 0.001 }
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? FileManager.default.removeItem(at: file)
+
+    let r = try AVAssetReader(asset: a), w = try AVAssetWriter(outputURL: file, fileType: .mp4)
+    r.timeRange = CMTimeRange(start: start, end: end)
+    let vo = AVAssetReaderTrackOutput(track: v, outputSettings: nil)
+    vo.alwaysCopiesSampleData = false
+    let vi = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: shape)
+    vi.expectsMediaDataInRealTime = false
+    r.add(vo)
+    w.add(vi)
+    var pairs: [(AVAssetReaderOutput, AVAssetWriterInput, Bool)] = [(vo, vi, false)]
+    if !sound.isEmpty {
+      let ao = AVAssetReaderAudioMixOutput(audioTracks: sound.map(\.element), audioSettings: [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsNonInterleaved: false, AVNumberOfChannelsKey: 2, AVSampleRateKey: Mixer.rate])
+      let mix = AVMutableAudioMix()
+      mix.inputParameters = sound.map { let p = AVMutableAudioMixInputParameters(track: $0.element); p.setVolume(volumes[$0.offset] ?? 0, at: .zero); return p }
+      ao.audioMix = mix
+      let ai = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Mixer.rate, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 192_000])
+      r.add(ao)
+      w.add(ai)
+      pairs.append((ao, ai, true))
+    }
+    guard r.startReading() else { throw r.error ?? Say("The recording couldn't be read.") }
+    guard w.startWriting() else { throw w.error ?? Say("The clip couldn't be started.") }
+    w.startSession(atSourceTime: start)
+    await withTaskGroup(of: Void.self) { g in
+      for (n, (o, i, pcm)) in pairs.enumerated() {
+        g.addTask {
+          await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            var over = false
+            i.requestMediaDataWhenReady(on: DispatchQueue(label: "lobbytapes.clip.\(n)")) {
+              while !over && i.isReadyForMoreMediaData {
+                if let b = o.copyNextSampleBuffer() {
+                  if pcm { soften(b) }
+                  if i.append(b) { continue }
+                }
+                over = true
+                i.markAsFinished()
+                c.resume()
+              }
+            }
+          }
+        }
+      }
+    }
+    if r.status == .failed { w.cancelWriting(); throw r.error ?? Say("The recording couldn't be read.") }
+    w.endSession(atSourceTime: end)
+    await w.finishWriting()
+    if w.status != .completed { throw w.error ?? Say("The clip couldn't be made.") }
+  }
+  // Loud together goes round at the top instead of crackling, as in the full mix.
+  private static func soften(_ b: CMSampleBuffer) {
+    guard let d = CMSampleBufferGetDataBuffer(b) else { return }
+    var n = 0, p: UnsafeMutablePointer<CChar>?
+    guard CMBlockBufferGetDataPointer(d, atOffset: 0, lengthAtOffsetOut: &n, totalLengthOut: nil, dataPointerOut: &p) == noErr, let p else { return }
+    p.withMemoryRebound(to: Float.self, capacity: n / 4) { x in for i in 0..<n / 4 { x[i] = Mixer.soft(x[i]) } }
+  }
+}

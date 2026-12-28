@@ -26,9 +26,10 @@ struct SettingsPage: View {
           case .look: looks
           case .recording: recording
           case .keys: row("Mark a moment", "Also in a game, while it records.") { Text("Control + Option + M").fontWeight(.semibold) }
-          case .files: row("Recordings", m.root.path) { Button("Open the folder") { NSWorkspace.shared.open(m.root) }.buttonStyle(.pill) }
+          case .files: row("Recordings", m.root.path) { Button("Change") { m.pickFolder() }.buttonStyle(.pill); Button("Open the folder") { NSWorkspace.shared.open(m.root) }.buttonStyle(.pill) }
           case .about:
             row("Lobby Tapes for Mac \(Model.version)", "A port with its own code. It goes with build \(Crew.build) of the Windows app.") { EmptyView() }
+            row("First setup", "The walk through the forest. Nothing you've set gets lost.") { Button("See it again") { UserDefaults.standard.set(0, forKey: "setupStep"); withAnimation { m.settingUp = true } }.buttonStyle(.pill) }
           }
         }.padding(30).frame(maxWidth: 820, alignment: .leading)
       }.frame(maxWidth: .infinity, alignment: .leading)
@@ -63,8 +64,8 @@ struct SettingsPage: View {
       row("Record games by itself", "Starts when a game is in front, and stops when it closes.") { Toggle("", isOn: $m.auto).toggleStyle(Switch()).frame(width: 60) }
       row("Record my microphone", "On a track of its own, and in the full mix.") { Toggle("", isOn: $m.mic).toggleStyle(Switch()).frame(width: 60) }
       row("Frames a second", "") { choices([30, 60, 120], $m.fps) { "\($0)" } }
-      row("Size", "Larger games are made smaller, down to this.") { choices([1080, 1440, 2160], $m.maxHeight) { $0 == 2160 ? "4K" : "\($0)p" } }
-      row("Quality", "Automatic goes by the size.") { choices([0, 12, 24, 40, 60], $m.mbps) { $0 == 0 ? "Automatic" : "\($0) Mbit/s" } }
+      row("Size", "Larger games are made smaller, down to this.") { choices([720, 1080, 1440, 2160], $m.maxHeight) { $0 == 2160 ? "4K" : "\($0)p" } }
+      row("Quality", "In Mbit/s. Auto goes by the size.") { choices([0, 4, 6, 10, 16, 24, 40], $m.mbps) { $0 == 0 ? "Auto" : "\($0)" } }
       row("H.265", "Smaller files, but not every PC plays them.") { Toggle("", isOn: $m.hevc).toggleStyle(Switch()).frame(width: 60) }
     }
   }

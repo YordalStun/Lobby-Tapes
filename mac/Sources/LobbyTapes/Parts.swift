@@ -19,7 +19,7 @@ struct Pill: ButtonStyle {
   struct Inside: View {
     let c: ButtonStyleConfiguration
     let main: Bool, danger: Bool, chosen: Bool
-    @State private var over = false
+    @State var over = false
     @Environment(\.isEnabled) var on
     var body: some View {
       c.label.font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
@@ -47,7 +47,7 @@ struct Lift: ButtonStyle {
   func makeBody(configuration c: Configuration) -> some View { Inside(c: c) }
   struct Inside: View {
     let c: ButtonStyleConfiguration
-    @State private var over = false
+    @State var over = false
     var body: some View {
       c.label.overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(over ? accent.opacity(0.7) : .white.opacity(0.08), lineWidth: over ? 1.5 : 1))
         .shadow(color: .black.opacity(over ? 0.5 : 0.25), radius: over ? 18 : 8, y: over ? 10 : 4)

@@ -49,7 +49,7 @@ jobs:
         if: success() || failure()
         run: |
           LT_DEMO=1 LT_SHOTS=$PWD/mac/out/shots "mac/out/Lobby Tapes.app/Contents/MacOS/LobbyTapes" & P=$!
-          for i in $(seq 60); do sleep 2; kill -0 $P 2>/dev/null || break; done
+          for i in $(seq 200); do sleep 2; kill -0 $P 2>/dev/null || break; done
           kill $P 2>/dev/null || true
           cp "$HOME/lobbytapes-try.png" mac/out/shots/ || true
           ls mac/out/shots

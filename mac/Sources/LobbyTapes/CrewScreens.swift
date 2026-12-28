@@ -4,6 +4,8 @@ import SwiftUI
 
 struct JoinView: View {
   @EnvironmentObject var m: Model
+  var inHut = false                 // the first setup, by the fire
+  var later: () -> Void = {}
   @State var line = ""
   @State var name = ""
   @State var user = ""
@@ -22,14 +24,15 @@ struct JoinView: View {
       VStack(alignment: .leading, spacing: 14) {
         if let t = ticket { wait(t) } else if let i = info { form(i) } else { paste }
         if !error.isEmpty { Text(error).foregroundStyle(gold) }
-      }.frame(maxWidth: 560, alignment: .leading).padding(32)
-    }.onDisappear { waiting?.cancel() }
+        if inHut && ticket == nil && info == nil { Button("I don't have one yet") { later() }.buttonStyle(Link()).frame(maxWidth: .infinity) }
+      }.frame(maxWidth: 560, alignment: .leading).padding(inHut ? 12 : 32).padding(.top, inHut ? 150 : 0)
+    }.scrollIndicators(.hidden).onDisappear { waiting?.cancel() }
   }
 
   var paste: some View {
     Group {
-      Text("Connect with your crew").font(.largeTitle.bold())
-      Text("Paste the line your friend sent you. It looks like friends.example.net/K7QF-9TMB-X4/\u{2026}").foregroundStyle(muted)
+      Text(inHut ? "Got an invite?" : "Connect with your crew").font(.system(size: inHut ? 44 : 28, weight: .bold))
+      Text(inHut ? "A friend in the crew can send you one." : "Paste the line your friend sent you. It looks like friends.example.net/K7QF-9TMB-X4/\u{2026}").foregroundStyle(inHut ? ink : muted)
       Card { HStack { TextField("Paste the line here", text: $line).field().onSubmit(look); Button(busy ? "Checking\u{2026}" : "Continue", action: look).buttonStyle(.mainPill).disabled(busy) } }
     }
   }

@@ -46,7 +46,7 @@ struct MainView: View {
 
   var body: some View {
     ZStack(alignment: .top) {
-      Backdrop(place: nav.at.place, quiet: m.recording != nil || m.watching)
+      Backdrop(place: nav.at.place, quiet: m.recording != nil || m.watching || m.settingUp)
       PageHost(nav: nav) { AnyView(Page(at: nav.at).environmentObject(m).environmentObject(nav).id(look.theme.id)) }.ignoresSafeArea()
       WayHost(player: nav.way).ignoresSafeArea().opacity(nav.travelling ? 1 : 0).allowsHitTesting(nav.travelling).onTapGesture { nav.way.cut() }  // a click ends it at once
       Header()
@@ -54,8 +54,10 @@ struct MainView: View {
         VStack { Spacer(); Text(m.note).font(.system(size: 14)).padding(.horizontal, 20).padding(.vertical, 11).background(panel2.opacity(0.97), in: Capsule()).overlay(Capsule().strokeBorder(accent.opacity(0.5))).padding(24) }
           .transition(.move(edge: .bottom).combined(with: .opacity))
       }
-      if opening { Opening { withAnimation(.easeOut(duration: 0.8)) { opening = false } } }
+      if m.settingUp { SetupView().environmentObject(m).transition(.opacity).zIndex(5) }
+      else if opening { Opening { withAnimation(.easeOut(duration: 0.8)) { opening = false } } }
     }
+    .onChange(of: m.settingUp) { if $0 == false { opening = false } }  // it came out of the light, or the fire
     .foregroundStyle(ink).tint(accent).background(night).animation(.spring(response: 0.35), value: m.note)
     .onAppear { nav.make = { AnyView(Page(at: $0).environmentObject(m).environmentObject(nav).foregroundStyle(ink).environment(\.colorScheme, .dark)) } }
     .onChange(of: m.recording != nil || m.watching) { look.ambience.quiet = $0 }

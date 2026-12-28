@@ -45,6 +45,24 @@ enum Shots {
       await wait(3)
       await take(dir.appendingPathComponent("8-deep-sea.png"))
     }
+    // The first setup, page by page, with the real films.
+    if let f = Look.shared.themes.first { Look.shared.wear(f) }
+    UserDefaults.standard.set(0, forKey: "setupStep")
+    m.joined = false
+    m.settingUp = true
+    for _ in 0..<150 where !SetupFilms.shared.ready { await wait(1) }
+    await take(dir.appendingPathComponent("s0-first.png"))
+    await wait(7)
+    await take(dir.appendingPathComponent("s1-welcome.png"))
+    for _ in 0..<150 where SetupFilms.shared.file("stop8.mp4") == nil { await wait(1) }
+    for (i, n) in ["allow", "voice", "quality", "folder", "start", "crew", "invite", "done"].enumerated() {
+      Shots.setup?.go(Setup.Step(rawValue: i + 1)!)
+      if i == 1 || i == 6 { await wait(1.2); await take(dir.appendingPathComponent("s\(i + 2)-way.png")) }
+      for _ in 0..<60 where Shots.setup?.walking == true { await wait(0.2) }
+      await wait(1.6)
+      await take(dir.appendingPathComponent("s\(i + 2)-\(n).png"))
+    }
     NSApp.terminate(nil)
   }
+  static weak var setup: Setup?
 }

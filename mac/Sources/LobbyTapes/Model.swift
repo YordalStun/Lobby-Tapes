@@ -36,7 +36,10 @@ final class Model: ObservableObject {
     return order.map { Game(id: $0, name: by[$0]![0].gameName, matches: by[$0]!) }
   }
 
-  let root = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Lobby Tapes")
+  @AppStorage("folder") var folder = ""     // where recordings go, "" = Movies/Lobby Tapes
+  @AppStorage("welcomed") var welcomed = false
+  @Published var settingUp = false
+  var root: URL { folder.isEmpty ? FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Lobby Tapes") : URL(fileURLWithPath: folder) }
   let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("com.lobbytapes.mac/crew")
   let crew: Crew
   private var game: NSRunningApplication?
@@ -66,11 +69,26 @@ final class Model: ObservableObject {
     }
     try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     refresh()
+    settingUp = !welcomed && ProcessInfo.processInfo.environment["LT_TRY"] == nil
     if ProcessInfo.processInfo.environment["LT_TRY"] != nil { Task { await tryOut() } }
     markKey()
     Task { await Videos.recover(root); refresh() }
     Task { while true { await look(); try? await Task.sleep(nanoseconds: 2_000_000_000) } }
     Task { while true { await beat(); try? await Task.sleep(nanoseconds: 30_000_000_000) } }
+  }
+  /// Another folder for new recordings. What's in the old one stays there.
+  func pickFolder() {
+    let p = NSOpenPanel()
+    p.canChooseDirectories = true
+    p.canChooseFiles = false
+    p.canCreateDirectories = true
+    p.prompt = "Record here"
+    guard p.runModal() == .OK, let u = p.url else { return }
+    guard FileManager.default.isWritableFile(atPath: u.path) else { return say("We can't write in \(u.lastPathComponent). Choose another folder.") }
+    folder = u.lastPathComponent == "Lobby Tapes" ? u.path : u.appendingPathComponent("Lobby Tapes").path
+    try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    objectWillChange.send()
+    refresh()
   }
   func refresh() { matches = Session.all(in: root) }
   func say(_ t: String) {
@@ -85,7 +103,7 @@ final class Model: ObservableObject {
     let was = allowed
     allowed = ScreenRecorder.allowed()
     if was != allowed { refresh() }
-    guard auto, allowed, recording == nil, !starting, let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != leftAlone, let url = app.bundleURL else { return }
+    guard auto, allowed, !settingUp, recording == nil, !starting, let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != leftAlone, let url = app.bundleURL else { return }
     let category = Bundle(url: url)?.infoDictionary?["LSApplicationCategoryType"] as? String
     if Games.isGame(path: url.path, category: category, bundleId: app.bundleIdentifier ?? "") { await record(app, quietly: true) }
   }
@@ -162,11 +180,12 @@ final class Model: ObservableObject {
     do { try FileManager.default.trashItem(at: s.folder, resultingItemURL: nil) } catch { say("Couldn't delete it: \(error.localizedDescription)") }
     refresh()
   }
-  func clip(_ s: Session, from: Int, to: Int) async {
+  func clip(_ s: Session, from: Int, to: Int, volumes: [Int: Float]) async {
     guard let v = s.video else { return }
     let name = "clip-\(from / 1000)-\(to / 1000).mp4", file = s.folder.appendingPathComponent("clips").appendingPathComponent(name)
     do {
-      try await Videos.clip(v, fromMs: from, toMs: to, to: file)
+      say("Saving the clip\u{2026}")
+      try await Videos.mixedClip(v, fromMs: from, toMs: to, volumes: volumes, to: file)
       Session.edit(s.folder) {
         var c = $0.extra["clips"] as? [Json] ?? []
         c.append(["file": file.path, "start_ms": from, "end_ms": to, "label": "Clip"])
