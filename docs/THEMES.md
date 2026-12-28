@@ -15,6 +15,8 @@ A theme is a folder in `themes/`. The app reads the list from GitHub, so a new o
 | `library.m4a`, `game.m4a`, ... | What a page sounds like, round and round. The app melts the last second into the first |
 | `library-game.m4a` | What you hear on that way. Only together with its video |
 
+| `replay.png` and `replay.json` | How the instant replay opens over a game, see below. Without them it simply comes up, in the theme's colours |
+
 Pictures: 1280 x 720 JPG. Videos: 1600 x 900, HEVC, 24 or 30 pictures a second, no sound, ends where it begins. Try to stay under about 40 MB for a whole theme: everything stays in the project's history for good.
 
 Colours (`"#rrggbb"`): `night` (behind everything), `panel` and `panel2` (boxes), `text`, `muted`, `accent` and `accent2`, `from` and `to` (the big buttons), `edge`, `well` (sunken parts), `notch`. One that's left out is the app's own.
@@ -40,6 +42,22 @@ The app draws its real pages into the masks, so this works at any window size an
 
 How Forest's were made: `docs/mockups/forest/moves`. `movedump.py` takes the finished moves apart into the empty forest and the masks, `moveenc.py` makes the two files.
 
+## The instant replay
+
+The deck takes the theme's colours. What flies across it as it opens are pieces cut out of the theme, all in one see-through picture, `replay.png` (under 3 MB). Pictures instead of a video: they stay sharp at any size, and your game doesn't share the graphics card with another film. Nothing flies when it closes: hiding is always at once. It has no sound of its own, because you're listening to a game.
+
+`replay.json`:
+
+| Name | What it is |
+| --- | --- |
+| `reveal` | `[after, takes]` in seconds: when the video comes out behind the pieces |
+| `across` | `true`: from the left. Otherwise from below |
+| `pieces` | Each: `at` (`[x, y, wide, high]` in the picture), `time` (`[after, takes]` in seconds), `stays` (it lies there as long as the replay is open) and `way` |
+
+A `way` is a list of moments `[t, x, y, wide, turn, seen]`: `t` from 0 to 1, the middle of the piece in parts of the deck (`0, 0` its left upper corner, `1, 1` its right lower one), how wide it is in deck widths, degrees, and how visible from 0 to 1.
+
+How ours were made: `docs/mockups/replay/pieces.py` cuts them out of the theme's own films.
+
 ## Adding or changing one
 
 1. Put the files in `themes/<name>/`. The name is small letters, numbers and dashes.
@@ -56,6 +74,7 @@ Forest stays first in the list: that's the one picked from the start.
 - `client/src/ui/look.*` holds the colours, `common/src/look_change.cpp` makes the change from one theme to the next: the light in the old picture swells into beams, and the new one comes in through them. It's worked out live, so it works with any pack.
 - `LibraryWindow::go` sets out on a way when the theme has one, `Canvas::draw_way` puts the two pages into it.
 - `client/src/ui/ambience.*` plays the sounds: only while the window is in use, never during a game or a video. How they were made: `docs/mockups/sounds/make.py`.
+- `client/src/ui/replay_deck.*` is the instant replay. `common/include/gl/replay_layout.h` says where everything on it goes, for every screen.
 - **Low performance** is the app's own look. It has no folder.
 
 To see every page in a theme: `LobbyTapes.exe --screenshots <folder>` with `LOBBYTAPES_LOOK` set to the theme's folder.

@@ -5,6 +5,7 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Instant replay: press Ctrl + Alt + X in a game to watch the last 20 seconds on a tape deck, while the recording goes on. Drag the timeline, make it small, medium or large, and press the same keys to hide and mute it at once. Switch it on in Settings, Hotkeys & markers. For games in borderless or a window.
 - Deleting a match always works now. If something still has the video open, it's gone from the Library at once and its files follow by themselves.
 - Another PC of yours? Paste your crew's invite, press Sign in at the bottom, and say yes on the PC that's in already. You stay one person in the crew. The crew's server needs this version too.
 

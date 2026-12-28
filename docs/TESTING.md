@@ -68,6 +68,18 @@ Check in the MP4:
 
 If the video is black, set League's window mode to **Borderless**. Some PCs can't capture true exclusive fullscreen. Tell me if this happens, because it decides which capture fallback to build next.
 
+## 3a. Instant replay
+
+Switch it on in Settings, Hotkeys & markers. The game has to be in **Borderless** or a window.
+
+- [ ] **Ctrl + Alt + X** shows the last 20 seconds, and the same keys hide and mute it at once, also in the middle of opening
+- [ ] The game keeps the keyboard, and your frame rate is about the same while it's open
+- [ ] Dragging the timeline shows the picture under the mouse. In games that keep the mouse to themselves: **Ctrl + Alt + B** goes back 5 seconds, **Ctrl + Alt + S** is half speed, **Ctrl + Alt + C** saves it as a clip
+- [ ] The three buttons at the top change its size, and the next time it's still that size. Take the deck by its edge to move it
+- [ ] The recording of that match has no gap and doesn't show the deck
+
+"Rest of system" and "Everything but your mic" do have the replay's sound in them: Windows can only leave one program out. The Full mix doesn't.
+
 ## 3b. Game packs
 
 1. Press **Game packs** at the top of the Library and search for a game you have. Press **Get**.
