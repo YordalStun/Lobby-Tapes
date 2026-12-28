@@ -253,7 +253,7 @@ public final class Crew {
 
   /// The join door: before this Mac has a certificate.
   public final class Door {
-    let invite: Invite
+    public let invite: Invite
     private var wire: Wire?
     public init(_ i: Invite) { invite = i }
 

@@ -35,21 +35,25 @@ struct JoinView: View {
   }
   func form(_ i: Crew.Info) -> some View {
     let device = i.kind == "device", owner = i.kind == "setup"
+    let head: String = device ? "Welcome back, \(i.name)" : again ? "Sign in to \(i.crew)" : owner ? "Set up your crew" : "Join \(i.crew)"
+    let go: String = busy ? "One moment\u{2026}" : device || again ? "Sign in" : owner ? "Create the crew" : "Join"
+    let who: String = i.members.joined(separator: ", ") + (i.members.count == 1 ? " is in already." : " are in already.")
+    let server: String = door?.invite.address ?? "the crew's server"
     return Group {
       Button { info = nil; again = false; error = "" } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.plain).foregroundStyle(cyan)
-      Text(device ? "Welcome back, \(i.name)" : again ? "Sign in to \(i.crew)" : owner ? "Set up your crew" : "Join \(i.crew)").font(.largeTitle.bold())
-      if !device && !again && !i.members.isEmpty { Text(i.members.joined(separator: ", ") + (i.members.count == 1 ? " is in already." : " are in already.")).foregroundStyle(.secondary) }
+      Text(head).font(.largeTitle.bold())
+      if !device && !again && !i.members.isEmpty { Text(who).foregroundStyle(.secondary) }
       Card {
         VStack(alignment: .leading, spacing: 10) {
           if owner && i.crew.isEmpty { TextField("Crew name", text: $crewName) }
           if !device && !again { TextField("Your name, as the crew sees it", text: $name) }
           if !device { TextField(again ? "User name, or the name your crew sees" : "User name, for signing in", text: $user) }
           SecureField(device || again ? "Your password" : "Password, at least 8 characters", text: $password).onSubmit { send(i) }
-          Button(busy ? "One moment\u{2026}" : device || again ? "Sign in" : owner ? "Create the crew" : "Join") { send(i) }.buttonStyle(.borderedProminent).disabled(busy)
+          Button(go) { send(i) }.buttonStyle(.borderedProminent).disabled(busy)
         }.textFieldStyle(.roundedBorder)
       }
       if i.kind == "crew" && !again { HStack { Text("In this crew already?").foregroundStyle(.secondary); Button("Sign in") { again = true; error = "" }.buttonStyle(.link) } }
-      Text("Your password only goes to \(door?.invite.address ?? "the crew's server"), over a secure connection, and is kept in your keychain.").font(.caption).foregroundStyle(.secondary)
+      Text("Your password only goes to \(server), over a secure connection, and is kept in your keychain.").font(.caption).foregroundStyle(.secondary)
     }
   }
   func wait(_ t: Crew.Ticket) -> some View {
