@@ -554,6 +554,7 @@ jobs:
           chmod +x LobbyTapesServer-*-linux-x64/gl_server
           zip -qr "LobbyTapesServer-$LABEL-win64.zip" "LobbyTapesServer-$LABEL-win64"
           tar czf "LobbyTapesServer-$LABEL-linux-x64.tar.gz" "LobbyTapesServer-$LABEL-linux-x64"
+          tools/package-docker.sh "LobbyTapesServer-$LABEL-linux-x64.tar.gz" .   # the same server, for Docker
           python3 tools/make-update.py package release --extra LobbyTapesServer-*.zip LobbyTapesServer-*.tar.gz
           ls -la release; cat release/update.json release-notes.md
       # Made here: a draft until everything is up. Made on GitHub's own page: it's there already, so fill it,

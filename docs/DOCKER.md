@@ -5,7 +5,7 @@ For Linux on a normal (x86-64) PC, home server or rented server.
 
 ## Start it
 
-1. Put the `docker` folder on the machine and open a terminal in it.
+1. Get `LobbyTapesServer-…-docker.zip` from the release, unpack it on the machine and open a terminal in that folder.
 2. Want the videos on another drive? In `compose.yaml` change `./data:/data` to, for example, `/mnt/big-drive/lobbytapes:/data`.
 3. `docker compose up -d`
 4. `docker compose exec server gl_server --setup-code` shows the line that makes you the owner. Paste it in Lobby Tapes, under **Crew**.
@@ -27,4 +27,4 @@ From there everything is as in `SERVER.md`. Every command there works like this:
 
 ## For a new release
 
-Change `BUILD`, `VERSION` and `SHA256` in `docker/Dockerfile` (the fingerprint is in the release's `update.json`) and the tag in `compose.yaml`.
+Nothing to do: the release makes `LobbyTapesServer-…-docker.zip` itself, with its own build and fingerprint in it (`tools/package-docker.sh`).

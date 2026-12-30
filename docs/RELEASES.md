@@ -48,6 +48,7 @@ then on nobody new gets it. Copies that already have it get the next higher one.
 | `LobbyTapes-<version>-full.exe` | The installer itself. Also works without internet |
 | `update.json` | The list the app and the small setup read: build, news, and each file's size and fingerprint (SHA-256) |
 | `update.json.sig` | Our signature on that list. The list has every file's fingerprint, so it covers them all |
+| `LobbyTapesServer-…-docker.zip` | The same Linux server for Docker, made by `tools/package-docker.sh`. It fetches the server file of this release and checks its fingerprint |
 | `LobbyTapesServer-…` | The crew server. Servers get it from here by themselves (`servers` in `update.json`) |
 
 Videos go in a release of their own (tag `media-1`, `media-2`…), marked as a pre-release so it never counts as
