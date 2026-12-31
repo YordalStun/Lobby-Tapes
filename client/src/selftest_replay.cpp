@@ -506,9 +506,21 @@ bool replay_pictures(const fs::path& out, const std::string& name) {
     ui::ReplayDeck deck;
     deck.start(GetModuleHandleW(nullptr), nullptr, 0);
     ui::ReplayDeck::Setup set{"Ctrl+Alt+X", "Ctrl+Alt+B", "Ctrl+Alt+S", "Ctrl+Alt+C", "m", 1, 0.2f, true};
+    const HWND in_front = screen.in_front() ? screen.hwnd : nullptr;
     deck.look({w.c, w.folder, w.replay, w.id != "low"});
-    deck.hello(screen.in_front() ? screen.hwnd : nullptr, L"Lobby Tapes is active", L"Ctrl+Alt+X shows the last 20 seconds");
     deck.recording(g.ring, screen.in_front() ? screen.hwnd : nullptr, "shots", L"A game", where);
+    if (sw == 1920) {  // "Lobby Tapes is active", as it comes in and when it's there
+      deck.hello(in_front, L"Lobby Tapes is active", L"Ctrl+Alt+X shows the last 20 seconds");
+      wait(3000, [&] { return IsWindowVisible(deck.state().tag) != 0; });
+      const RECT top{sw / 2 - 420, 0, sw / 2 + 420, 240};
+      int64_t t = 0;
+      for (const int64_t ms : {250, 450, 2500}) {
+        wait((int)(ms - t), [] { return false; });
+        t = ms;
+        screen_shot(top, out / widen(std::format("active-{}-{}.png", name, ms)));
+      }
+      wait(6000, [&] { return !IsWindowVisible(deck.state().tag); });
+    }
     for (const char* size : {"m", "s", "l"}) {
       if (sw != 1920 && std::string(size) != "m" && sw != 1280) continue;
       set.size = size;

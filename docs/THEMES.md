@@ -56,6 +56,8 @@ The deck takes the theme's colours. What flies across it as it opens are pieces 
 
 A `way` is a list of moments `[t, x, y, wide, turn, seen]`: `t` from 0 to 1, the middle of the piece in parts of the deck (`0, 0` its left upper corner, `1, 1` its right lower one), how wide it is in deck widths, degrees, and how visible from 0 to 1.
 
+"Lobby Tapes is active", the note over a game that starts, is dressed with the same things: `library.jpg` drifts by behind the words and the same pieces fly across it. A theme needs nothing extra for it.
+
 How ours were made: `docs/mockups/replay/pieces.py` cuts them out of the theme's own films.
 
 ## Adding or changing one

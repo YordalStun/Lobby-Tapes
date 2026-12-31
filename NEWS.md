@@ -6,7 +6,7 @@ Plain words, one line each, the biggest first.
 ## Next
 
 - Instant replay opens in more games: also in those that keep the keys to themselves, and in those Windows wrongly takes for full screen. If there's nothing to show, it says so over the game.
-- When a game starts, "Lobby Tapes is active" shows over it for a few seconds. If you see it, the replay can show there too. Switch it off in Settings.
+- When a game starts, "Lobby Tapes is active" shows over it for a few seconds, dressed in your theme. If you see it, the replay can show there too. Switch it off in Settings.
 
 ## Build 289
 

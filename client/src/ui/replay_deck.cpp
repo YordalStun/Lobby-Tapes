@@ -354,7 +354,8 @@ struct ReplayDeck::Impl {
   struct { std::shared_ptr<ReplayRing> ring; HWND game = nullptr; std::string id; std::wstring name; fs::path clips; } rec;
   Card card;
   Pane pane, sky, tag_pane;
-  struct { HWND game = nullptr; std::wstring title, text; int64_t asked_t = 0, shown_t = 0; bool still = false; } hi;
+  struct { HWND game = nullptr; std::wstring title, text; int64_t asked_t = 0, shown_t = 0; bool still = false, looked = false; float u = 1; ComPtr<ID2D1Bitmap1> back; } hi;
+  static constexpr float kTagW = 360, kTagH = 64, kTagSide = 90, kTagTop = 28, kTagUnder = 60;  // around it: room for what flies by
   Picture pic;
   std::shared_ptr<const ReplayTake> take;
   std::unique_ptr<ReplayFilm> film;
@@ -533,6 +534,8 @@ struct ReplayDeck::Impl {
     pane.let_go();
     sky.let_go();
     tag_pane.let_go();
+    hi.back.Reset();
+    hi.looked = false;
     card = {};
   }
 
@@ -942,23 +945,26 @@ struct ReplayDeck::Impl {
     if (in_ < 1) rt->PopLayer();
   }
 
-  bool load_pieces(ID2D1DeviceContext* rt) {
-    if (pieces_of == looks) return pieces != nullptr;
-    pieces_of = looks;
-    pieces.Reset();
+  static ComPtr<ID2D1Bitmap1> picture_from(ID2D1DeviceContext* rt, const fs::path& file) {
+    ComPtr<ID2D1Bitmap1> b;
     ComPtr<IWICImagingFactory> wic;
     ComPtr<IWICBitmapDecoder> dec;
     ComPtr<IWICBitmapFrameDecode> frm;
     ComPtr<IWICFormatConverter> conv;
-    const fs::path file = wear.folder / widen(wear.opening.picture.name);
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
     if (SUCCEEDED(hr)) hr = wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec);
     if (SUCCEEDED(hr)) hr = dec->GetFrame(0, &frm);
     if (SUCCEEDED(hr)) hr = wic->CreateFormatConverter(&conv);
     if (SUCCEEDED(hr)) hr = conv->Initialize(frm.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom);
-    if (SUCCEEDED(hr)) hr = rt->CreateBitmapFromWicBitmap(conv.Get(), nullptr, pieces.ReleaseAndGetAddressOf());
+    if (SUCCEEDED(hr)) hr = rt->CreateBitmapFromWicBitmap(conv.Get(), nullptr, b.ReleaseAndGetAddressOf());
     if (FAILED(hr)) log_warn("replay: {} can't be shown (0x{:08X})", narrow(file.wstring()), (unsigned)hr);
-    return SUCCEEDED(hr);
+    return SUCCEEDED(hr) ? b : nullptr;
+  }
+  bool load_pieces(ID2D1DeviceContext* rt) {
+    if (pieces_of == looks) return pieces != nullptr;
+    pieces_of = looks;
+    pieces = picture_from(rt, wear.folder / widen(wear.opening.picture.name));
+    return pieces != nullptr;
   }
   void draw_sky(ID2D1DeviceContext* rt) {
     if (!load_pieces(rt)) return;
@@ -1006,7 +1012,8 @@ struct ReplayDeck::Impl {
     if (!rec.ring) let_go_of_card();  // it was only here for this
   }
   void tag_step() {
-    constexpr float kIn = 0.2f, kStay = 4.5f, kOut = 0.5f;
+    const float kIn = flies() ? 0.01f : 0.2f;  // a theme brings it in by itself
+    constexpr float kStay = 4.5f, kOut = 0.5f;
     if (!hi.asked_t) return;
     const int64_t now = qpc_100ns();
     if (hi.game && !IsWindow(hi.game)) return tag_away();
@@ -1019,31 +1026,82 @@ struct ReplayDeck::Impl {
       const Box on = place_of_game(hi.game, &mon);
       prepare(mon);
       const float u = std::clamp(on.h / 1080, 0.8f, 2.5f);
-      const int w = (int)(360 * u), h = (int)(64 * u);
+      const int w = (int)((kTagW + 2 * kTagSide) * u), h = (int)((kTagTop + kTagH + kTagUnder) * u);
+      hi.u = u;
       if (!card.gpu || !tag_pane.fit(card, w, h)) { log_warn("overlay: it can't be shown"); return tag_away(); }
       hi.shown_t = now;
-      draw_tag(0);
-      SetWindowPos(tag, HWND_TOPMOST, (int)(on.x + (on.w - (float)w) / 2), (int)(on.y + 28 * u), w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-      log_info("overlay: \"Lobby Tapes is active\" is over the game");
+      draw_tag(0, 0);
+      SetWindowPos(tag, HWND_TOPMOST, (int)(on.x + (on.w - (float)w) / 2), (int)on.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+      log_info("overlay: \"Lobby Tapes is active\" is over the game, dressed as {}", wear.folder.empty() ? "no theme" : narrow(wear.folder.filename().wstring()));
       return;
     }
     const float t = (float)(now - hi.shown_t) / 1e7f;
     if (t > kIn + kStay + kOut) return tag_away();
     const float a = t < kIn ? t / kIn : t < kIn + kStay ? 1 : 1 - (t - kIn - kStay) / kOut;
-    if (a < 1 || !hi.still) draw_tag(a);
+    if (a < 1 || !hi.still || wear.moves) draw_tag(a, t);
     hi.still = a >= 1;
   }
-  void draw_tag(float a) {
+  // Each theme its own: its Library behind the words, drifting by, and what flies across the deck flies across this too.
+  // Without a theme (or animations) it keeps still.
+  void draw_tag(float a, float t) {
     const bool ok = tag_pane.draw([&](ID2D1DeviceContext* rt) {
       const auto& c = wear.c;
-      const float W = (float)tag_pane.w, H = (float)tag_pane.h, u = H / 64;
-      rt->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::Matrix3x2F::Identity(), a), nullptr);
-      const D2D1_RECT_F shell{1, 1, W - 1, H - 1};
-      across_fill(rt, shell, 15 * u, c.panel2, c.night, true);
-      rt->DrawRoundedRectangle({shell, 15 * u, 15 * u}, brush(rt, c.accent), std::max(1.f, 1.4f * u));
-      draw_mark(rt, {14 * u, 8 * u, 62 * u, 56 * u});
-      text(rt, hi.title, {76 * u, 10 * u, W - 12 * u, 34 * u}, 16 * u, c.text, true);
-      text(rt, hi.text, {76 * u, 33 * u, W - 12 * u, 54 * u}, 12.5f * u, c.muted);
+      const float u = hi.u, W = kTagW * u, H = kTagH * u, x = kTagSide * u, y = kTagTop * u;
+      if (!std::exchange(hi.looked, true)) {
+        std::error_code ec;
+        if (const fs::path file = wear.folder / L"library.jpg"; !wear.folder.empty() && fs::exists(file, ec)) hi.back = picture_from(rt, file);
+      }
+      const auto whole = [&](float seen, ID2D1Brush* fade = nullptr) { return D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::Matrix3x2F::Identity(), seen, fade); };
+      rt->PushLayer(whole(a), nullptr);
+      const auto& o = wear.opening;
+      const float shown = flies() ? ease((t - o.reveal_after) / std::max(0.05f, o.reveal_takes)) : 1;
+      if (shown > 0) {
+        const bool across = flies() && o.across;
+        if (across) rt->PushAxisAlignedClip({0, 0, x + (W + 2) * shown, y + H + 2}, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        else if (shown < 1) rt->PushLayer(whole(shown), nullptr), rt->SetTransform(D2D1::Matrix3x2F::Translation(0, -14 * u * (1 - shown)));
+        const D2D1_RECT_F shell{x, y, x + W, y + H};
+        const D2D1_ROUNDED_RECT round{shell, 15 * u, 15 * u};
+        across_fill(rt, shell, 15 * u, c.panel2, c.night, true);
+        ComPtr<ID2D1BitmapBrush> place;
+        if (hi.back && SUCCEEDED(rt->CreateBitmapBrush(hi.back.Get(), &place))) {
+          const auto px = hi.back->GetPixelSize();
+          const float k = W * 1.12f / (float)px.width;  // a little wider than the note: it drifts
+          const float drift = W * 0.12f * (wear.moves ? std::clamp(t / 5.5f, 0.f, 1.f) : 0.5f);
+          place->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(x - drift, y + H / 2 - (float)px.height * 0.62f * k));
+          rt->FillRoundedRectangle(round, place.Get());
+          const D2D1_GRADIENT_STOP s[3] = {{0, rgb(c.night, 0.82f)}, {0.6f, rgb(c.night, 0.66f)}, {1, rgb(c.night, 0.12f)}};
+          ComPtr<ID2D1GradientStopCollection> l;
+          ComPtr<ID2D1LinearGradientBrush> g;  // so that the words can be read
+          if (SUCCEEDED(rt->CreateGradientStopCollection(s, 3, &l)) && SUCCEEDED(rt->CreateLinearGradientBrush({{x, 0}, {x + W, 0}}, l.Get(), &g))) rt->FillRoundedRectangle(round, g.Get());
+        }
+        rt->DrawRoundedRectangle(round, brush(rt, c.accent, 0.9f), std::max(1.f, 1.4f * u));
+        draw_mark(rt, {x + 14 * u, y + 8 * u, x + 62 * u, y + 56 * u}, 1, wear.moves ? t * 90 : 0);
+        text(rt, hi.title, {x + 76 * u, y + 10 * u, x + W - 12 * u, y + 34 * u}, 16 * u, c.text, true);
+        text(rt, hi.text, {x + 76 * u, y + 33 * u, x + W - 12 * u, y + 54 * u}, 12.5f * u, hi.back ? c.text : c.muted);
+        if (across) rt->PopAxisAlignedClip();
+        else if (shown < 1) rt->SetTransform(D2D1::Matrix3x2F::Identity()), rt->PopLayer();
+      }
+      if (flies() && load_pieces(rt)) {
+        // What flies by fades out towards the sides, so that nothing ends in a straight line.
+        const float mid = y + H / 2, room = (float)tag_pane.h - mid;
+        const D2D1_GRADIENT_STOP s[3] = {{0, D2D1::ColorF(0, 0, 0, 1)}, {0.55f, D2D1::ColorF(0, 0, 0, 1)}, {1, D2D1::ColorF(0, 0, 0, 0)}};
+        ComPtr<ID2D1GradientStopCollection> l;
+        ComPtr<ID2D1RadialGradientBrush> g;
+        const bool soft = SUCCEEDED(rt->CreateGradientStopCollection(s, 3, &l)) && SUCCEEDED(rt->CreateRadialGradientBrush({{x + W / 2, mid}, {0, 0}, (float)tag_pane.w / 2, room}, l.Get(), &g));
+        for (const bool stay : {false, true}) {
+          if (soft && !stay) rt->PushLayer(whole(1, g.Get()), nullptr);
+          for (const auto& p : o.pieces) {
+            const auto f = p.stays == stay ? themes::flight_at(p, t) : themes::Flight{.seen = 0};
+            if (f.seen <= 0.004f) continue;
+            const float w = f.wide * W * (stay ? 0.8f : 1.f), h = w * p.h / p.w;
+            const float py = stay ? f.y : 0.5f + (f.y - 0.5f) * 1.7f;  // the note is much lower than the deck
+            rt->SetTransform(D2D1::Matrix3x2F::Rotation(f.turn) * D2D1::Matrix3x2F::Translation(x + f.x * W, y + py * H));
+            rt->DrawBitmap(pieces.Get(), D2D1_RECT_F{-w / 2, -h / 2, w / 2, h / 2}, f.seen, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_RECT_F{p.x, p.y, p.x + p.w, p.y + p.h});
+          }
+          rt->SetTransform(D2D1::Matrix3x2F::Identity());
+          if (soft && !stay) rt->PopLayer();
+        }
+      }
       rt->PopLayer();
     }, 0);
     if (!ok && card.lost()) let_go_of_card();
