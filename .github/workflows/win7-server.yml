@@ -4,17 +4,18 @@ name: Windows 7 server
 # GitHub has no Windows 7: the build checks every import against it, and here the released app talks to it.
 on:
   push:
-    branches: ["claude/nifty-gates-xt3u6f"]
+    branches: ["claude/nifty-gates-xt3u6f", "claude/modest-feynman-uxmi4z"]
+    paths: ["server/**", "tools/*win7*", "tools/build-ffmpeg-win64.sh", "docs/WINDOWS7.md", ".github/workflows/win7-server.yml"]
   workflow_dispatch:
     inputs:
       build:
         description: "The release it goes with (the number)"
-        default: "269"
+        default: "289"
 
 permissions:
   contents: read
 env:
-  BUILD: ${{ inputs.build || '269' }}
+  BUILD: ${{ inputs.build || '289' }}
 
 jobs:
   build:
