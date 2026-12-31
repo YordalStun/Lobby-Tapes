@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <condition_variable>
 #include <map>
 #include <optional>
 #include "../clock.h"
@@ -34,6 +33,7 @@ using replay::kLength;
 
 constexpr UINT WM_DO = WM_APP + 1;      // lParam: std::function<void()>*, wParam 1: somebody waits (sent, not posted)
 constexpr UINT WM_SEEN_KEY = WM_APP + 3;  // wParam: which, as with WM_HOTKEY
+constexpr UINT WM_WATCH = WM_APP + 4;     // to the window that hears the keys: there are others to look for
 constexpr UINT WM_LET_GO = WM_APP + 2;  // the rest of closing, after it's gone from the screen
 enum { HK_SHOW = 1, HK_BACK, HK_SLOW, HK_SAVE };
 enum class On { None, Video, Line, Sound, Size0, Size1, Size2, Close, Shell };
@@ -381,17 +381,18 @@ struct ReplayDeck::Impl {
   std::map<std::pair<int, int>, ComPtr<IDWriteTextFormat>> fonts;
   ComPtr<ID2D1SolidColorBrush> ink;
   std::vector<int> taken;                // the keys that are ours now
-  // Some games tell Windows to keep such keys from other apps while they're in front, so the keys are also looked at.
+  // Some games tell Windows to keep such keys from other apps while they're in front, so they are also heard straight from the keyboard.
   // One press can come both ways: what the other way brought just before doesn't count again.
   enum Way { Told, Seen };
-  struct Watched { Hotkey key; bool held = true; };
   struct Came { DWORD at[2] = {}; bool there[2] = {}; };
   std::map<int, Came> came;
   std::mutex watch_mu;                   // for these two
-  std::map<int, Watched> watched;
+  std::map<int, Hotkey> watched;
   HWND watch_game = nullptr;
-  std::condition_variable_any watch_cv;
-  std::jthread watcher;
+  std::atomic<HWND> watch_win{nullptr};
+  std::atomic<bool> watch_up{false};     // it exists, or never will
+  bool listening = false;                // only on its thread
+  std::thread watcher;
   bool said_whole_screen = false;        // once for each recording
   mutable std::mutex st_mu;
   State st;
@@ -449,9 +450,9 @@ struct ReplayDeck::Impl {
       taken.push_back(id);
       if (const auto k = parse_hotkey(key)) {
         std::lock_guard lk(watch_mu);
-        watched[id] = {.key = *k};  // held until it's seen up: not a press from before
+        watched[id] = *k;
         watch_game = rec.game;
-        watch_cv.notify_all();
+        if (watch_win) PostMessageW(watch_win, WM_WATCH, 0, 0);
       }
     } else if (id == HK_SHOW) tell({.what = ReplayNews::KeyTaken, .text = key});
   }
@@ -459,6 +460,7 @@ struct ReplayDeck::Impl {
     std::erase_if(taken, [&](int id) { return (all || id != HK_SHOW) && UnregisterHotKey(hwnd, id); });
     std::lock_guard lk(watch_mu);
     std::erase_if(watched, [&](auto& w) { return all || w.first != HK_SHOW; });
+    if (watch_win) PostMessageW(watch_win, WM_WATCH, 0, 0);
   }
   bool in_front() const { return in_front(rec.game); }
   static bool in_front(HWND game) {
@@ -470,22 +472,70 @@ struct ReplayDeck::Impl {
     return a && a == b;  // another window of the game
   }
   static bool is_down(int vk) { return GetAsyncKeyState(vk) < 0; }
-  // On a thread of its own, which does nothing else: a picture that takes long can't make it miss a short press.
-  void watch_keys(std::stop_token stop) {
-    while (!stop.stop_requested()) {
-      {
-        std::unique_lock lk(watch_mu);
-        if (!watch_cv.wait(lk, stop, [&] { return !watched.empty(); })) return;
-        const bool ours = in_front(watch_game);
-        const UINT mods = (is_down(VK_CONTROL) ? MOD_CONTROL : 0) | (is_down(VK_MENU) ? MOD_ALT : 0) | (is_down(VK_SHIFT) ? MOD_SHIFT : 0) | (is_down(VK_LWIN) || is_down(VK_RWIN) ? MOD_WIN : 0);
-        for (auto& [id, w] : watched) {
-          const bool down = is_down((int)w.key.vk);
-          if (down && !w.held && ours && mods == (w.key.mods & ~(UINT)MOD_NOREPEAT)) PostMessageW(hwnd, WM_SEEN_KEY, (WPARAM)id, 0);
-          w.held = down;
-        }
-      }
-      Sleep(10);
+  // Windows hands every key to this thread, in order, however busy the PC is, and it does nothing else. Only while a game
+  // is recorded that has the replay on: otherwise it isn't told anything.
+  struct Keys {
+    std::map<UINT, DWORD> down;  // since when (or when it last repeated), by key
+    UINT mods() const { return (has(VK_CONTROL) ? MOD_CONTROL : 0) | (has(VK_MENU) ? MOD_ALT : 0) | (has(VK_SHIFT) ? MOD_SHIFT : 0) | (has(VK_LWIN) || has(VK_RWIN) ? MOD_WIN : 0); }
+    bool has(UINT vk) const { return down.contains(vk); }
+  } keys;                        // only on that thread
+  void key_event(UINT vk, bool up) {
+    const DWORD t = GetTickCount();
+    // On the screen for Ctrl+Alt+Del nobody hears a key being let go.
+    std::erase_if(keys.down, [&](auto& k) { return k.first != vk && t - k.second > 1000 && !is_down((int)k.first); });
+    if (up) { keys.down.erase(vk); return; }
+    const auto was = keys.down.find(vk);
+    const bool again = was != keys.down.end() && t - was->second < 1200;  // held down, it repeats
+    keys.down[vk] = t;
+    if (again) return;
+    std::lock_guard lk(watch_mu);
+    for (auto& [id, k] : watched)
+      if (k.vk == vk && keys.mods() == (k.mods & ~(UINT)MOD_NOREPEAT) && in_front(watch_game)) PostMessageW(hwnd, WM_SEEN_KEY, (WPARAM)id, 0);
+  }
+  static LRESULT CALLBACK watch_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_NCCREATE) SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+    auto* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(h, GWLP_USERDATA));
+    if (self && m == WM_INPUT) {
+      RAWINPUT in{};
+      UINT n = sizeof in;
+      if (GetRawInputData(reinterpret_cast<HRAWINPUT>(l), RID_INPUT, &in, &n, sizeof(RAWINPUTHEADER)) != (UINT)-1 && in.header.dwType == RIM_TYPEKEYBOARD && in.data.keyboard.VKey < 255)
+        self->key_event(in.data.keyboard.VKey, in.data.keyboard.Flags & RI_KEY_BREAK);
+    } else if (self && m == WM_WATCH) {
+      self->listen(h);
+      return 0;
     }
+    return DefWindowProcW(h, m, w, l);
+  }
+  void listen(HWND h) {
+    bool want;
+    {
+      std::lock_guard lk(watch_mu);
+      want = !watched.empty();
+    }
+    if (want == listening) return;
+    RAWINPUTDEVICE d{0x01, 0x06, want ? (DWORD)RIDEV_INPUTSINK : (DWORD)RIDEV_REMOVE, want ? h : nullptr};  // the keyboard
+    if (!RegisterRawInputDevices(&d, 1, sizeof d)) return log_warn("replay: can't listen to the keyboard ({})", GetLastError());
+    listening = want;
+    keys = {};
+  }
+  void watch_keys() {
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = watch_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"LobbyTapesReplayKeys";
+    RegisterClassW(&wc);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    watch_win = CreateWindowExW(0, L"LobbyTapesReplayKeys", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, this);
+    watch_up = true;
+    if (!watch_win) return;
+    PostMessageW(watch_win, WM_WATCH, 0, 0);
+    for (MSG m; GetMessageW(&m, nullptr, 0, 0) > 0;) DispatchMessageW(&m);
+    {
+      std::lock_guard lk(watch_mu);
+      watched.clear();
+    }
+    listen(watch_win);
+    DestroyWindow(watch_win.exchange(nullptr));
   }
   void pressed(int id, Way way) {
     // When it was pressed, not when there was time for it. A message that's sent instead of posted has no time of its own.
@@ -1278,7 +1328,8 @@ struct ReplayDeck::Impl {
     SetLayeredWindowAttributes(tag, 0, 255, LWA_ALPHA);
     pane.hwnd = hwnd, sky.hwnd = over, tag_pane.hwnd = tag;
     remember();
-    watcher = std::jthread([this](std::stop_token s) { watch_keys(s); });
+    watcher = std::thread([this] { guarded("the replay's keys", [this] { watch_keys(); }); watch_up = true; });
+    while (!watch_up) Sleep(1);
     up = true;
     MSG m;
     for (bool go = true; go;) {
@@ -1296,7 +1347,8 @@ struct ReplayDeck::Impl {
     hide();
     tag_away();
     drop_keys(true);
-    watcher = {};  // ends it
+    if (watch_win) PostMessageW(watch_win, WM_QUIT, 0, 0);
+    if (watcher.joinable()) watcher.join();
     film.reset();
     sound.close();
     let_go_of_card();

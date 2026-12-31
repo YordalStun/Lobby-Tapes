@@ -417,15 +417,18 @@ void check_replay(const fs::path& where, const std::function<void(bool, const st
     for (const bool told : {true, false}) {
       if (!told) deck.run_on([&] { UnregisterHotKey(win, 1); });
       int right = 0;
-      constexpr int kPresses = 10;
+      std::string what;
+      constexpr int kPresses = 20;
       for (int i = 0; i < kPresses; ++i) {
         const int n = deck.state().opened;
         const bool was = is_up();
         press();
-        right += is_up() != was && deck.state().opened == n + (was ? 0 : 1);
+        const bool ok = is_up() != was && deck.state().opened == n + (was ? 0 : 1);
+        right += ok;
+        what += ok ? "." : is_up() == was && deck.state().opened == n ? "-" : "+";  // missed, or counted twice
       }
       if (is_up()) key(1);
-      check(right == kPresses, std::format("{} ({} of {})", told ? "instant replay: one real press opens it, one hides it" : "instant replay: also in a game that keeps the keys from Windows", right, kPresses), true);
+      check(right == kPresses, std::format("{} ({} of {}, {})", told ? "instant replay: one real press opens it, one hides it" : "instant replay: also in a game that keeps the keys from Windows", right, kPresses, what), true);
     }
   }
 
