@@ -35,6 +35,10 @@ LRESULT CALLBACK video_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       return TRUE;
     }
   }
+  if (m == WM_LBUTTONDBLCLK) {  // its two clicks have cancelled each other out by the time the button is up
+    if (auto* p = reinterpret_cast<VideoPlayer*>(GetWindowLongPtrW(h, GWLP_USERDATA)); p && p->on_double) { const auto f = p->on_double; f(); }
+    return 0;
+  }
   if (m == WM_LBUTTONUP) {  // click the picture: play / pause
     if (auto* p = reinterpret_cast<VideoPlayer*>(GetWindowLongPtrW(h, GWLP_USERDATA))) {
       if (p->on_click) { const auto f = p->on_click; f(); }  // it may give this window another player
@@ -318,7 +322,8 @@ bool VideoPlayer::open(HWND parent, const std::filesystem::path& file, int audio
   if (!started) return false;
   static bool reg = [] {
     WNDCLASSW wc{};
-    wc.lpfnWndProc = video_proc;
+    wc.style = CS_DBLCLKS;
+  wc.lpfnWndProc = video_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.lpszClassName = L"LobbyTapesVideo";
     wc.hCursor = LoadCursorW(nullptr, IDC_HAND);

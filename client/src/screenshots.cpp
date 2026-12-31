@@ -489,6 +489,10 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
   saved += shoot(lib.hwnd(), out / L"3e-library-match-wide.png");
   SetWindowPos(lib.hwnd(), HWND_TOP, 40, 40, 1400, 900, SWP_SHOWWINDOW);
   pump(300);
+  lib.show_full_screen();
+  pump(200);
+  saved += shoot(lib.hwnd(), out / L"3w-library-full-screen.png");
+  lib.hide_clip_editor();
   // Making a clip: the page, full screen, a small window, and the save window at every step.
   lib.show_clip_editor();
   pump(1200);  // the little pictures of the strip come in the background

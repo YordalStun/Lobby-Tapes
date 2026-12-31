@@ -60,6 +60,8 @@ constexpr const char* kIconBack = "M12 5a8 8 0 1 1-7.6 5.5M12 1.5 8.4 5 12 8.5";
 constexpr const char* kIconOn = "M12 5a8 8 0 1 0 7.6 5.5M12 1.5 15.6 5 12 8.5";
 constexpr const char* kIconFull = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
 constexpr const char* kIconSmall = "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5";
+constexpr const char* kIconBefore = "M6 5h2.6v14H6ZM19 5.5v13L9.6 12Z";
+constexpr const char* kIconAfter = "M15.4 5H18v14h-2.6ZM5 5.5v13L14.4 12Z";
 constexpr const char* kIconPlay = "M7 4.5 20 12 7 19.5Z";
 constexpr const char* kIconPause = "M7 5h3.6v14H7ZM13.4 5H17v14h-3.6Z";
 
@@ -419,10 +421,34 @@ void LibraryWindow::frame_picture() {
 
 // ---------------------------------------------------------------- clicks and keys
 
+int64_t LibraryWindow::moment(int way) const {
+  const Entry* e = match();
+  int64_t best = -1;
+  if (!e) return best;
+  const int64_t now = pos_ms();
+  for (auto& h : e->s.highlights) {
+    if (way > 0 ? h.start_ms <= now + 500 : h.start_ms >= now - 3000) continue;  // back from its first seconds: the one before
+    if (best < 0 || (way > 0 ? h.start_ms < best : h.start_ms > best)) best = h.start_ms;
+  }
+  return best;
+}
+
+void LibraryWindow::full_button(Canvas& c, D2D1_RECT_F r) {
+  const bool hov = hover_id_ == H_FULL;
+  c.fill(r, hov ? kPanel2 : kPanel, 1, 12);
+  c.stroke(r, hov ? kCyan : 0xFFFFFF, hov ? 0.7f : 0.14f, 12);
+  icon(c, kIconFull, (r.left + r.right) / 2 - 12, (r.top + r.bottom) / 2 - 12, 24, kText, 1, false, 2.1f);
+  c.hit(r, H_FULL);
+}
+
 bool LibraryWindow::clip_click(int id, int arg) {
   switch (id) {
     case H_STEP: go_to(pos_ms() + arg * 1000); return true;
     case H_FULL: go_full(!full_); return true;
+    case H_MOMENT:
+      if (const int64_t t = moment(arg); t >= 0) go_to(t);
+      else toast(arg < 0 ? L"No highlight before this" : L"No highlight after this");
+      return true;
   }
   if (!clip_.on) return false;
   if (crew_click(id, arg)) return true;
@@ -500,6 +526,8 @@ bool LibraryWindow::clip_key(WPARAM k) {
       return true;
     case 'F':
     case VK_F11: go_full(!full_); return true;
+    case 'P':
+    case 'N': return !clip_.on && player_.is_open() && clip_click(H_MOMENT, k == 'P' ? -1 : 1);
     case 'I': return clip_click(H_SET_IN, 0);
     case 'O': return clip_click(H_SET_OUT, 0);
   }
@@ -598,15 +626,19 @@ void LibraryWindow::paint_deck(Canvas& c, D2D1_RECT_F r, const Entry& e) {
     const D2D1_POINT_2F m{x + size / 2, mid};
     const bool hov = hover_id_ == id && hover_arg_ == arg;
     c.circle(m, size / 2, main ? kText : hov ? kPanel2 : kPanel, main ? (hov ? 1.f : 0.93f) : full_ ? 0.92f : 1.f);
-    const float s = main ? 24.f : 27.f;
-    icon(c, pic, m.x - s / 2, m.y - s / 2, s, main ? kNight : kText, 1, main);
-    if (!main) c.text(L"10", {m.x - 12, m.y - 6, m.x + 12, m.y + 10}, 8.5f, kText, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    const bool step = id == H_STEP;
+    const float s = step ? 27.f : main ? 24.f : 20.f;
+    icon(c, pic, m.x - s / 2, m.y - s / 2, s, main ? kNight : kText, 1, !step);
+    if (step) c.text(L"10", {m.x - 12, m.y - 6, m.x + 12, m.y + 10}, 8.5f, kText, 1, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
     c.hit({m.x - size / 2, m.y - size / 2, m.x + size / 2, m.y + size / 2}, id, arg);
     x += size + 8;
   };
+  const bool moments = !clip_.on && !e.s.highlights.empty();
+  if (moments) round(40, H_MOMENT, -1, kIconBefore, false);
   round(40, H_STEP, -10, kIconBack, false);
   round(44, H_PLAY, 0, player_.is_open() && player_.playing() ? kIconPause : kIconPlay, true);
   round(40, H_STEP, 10, kIconOn, false);
+  if (moments) round(40, H_MOMENT, 1, kIconAfter, false);
   const std::wstring now = w(format_duration(clip_.preview ? std::max<int64_t>(0, pos - clip_.edit.in()) : pos));
   const std::wstring all = L" / " + w(format_duration(clip_.preview ? clip_.edit.out() - clip_.edit.in() : e.s.duration_ms()));
   x += 6;
@@ -627,6 +659,13 @@ void LibraryWindow::paint_deck(Canvas& c, D2D1_RECT_F r, const Entry& e) {
   if (full_ && clip_.on && !crew_clip()) right(L"Sound", H_SOUND, kIconSpeaker, nullptr);
   if (!clip_.on) {
     if (e.s.state != SessionState::Recording) right(L"\u2702  Make a clip", H_CLIP_MODE, nullptr, nullptr);
+    if (angle_id_.empty() && e.s.tracks.size() > 1) {  // a friend's view has only one
+      right(L"\u266a " + w(e.s.tracks[std::min<size_t>(audio_, e.s.tracks.size() - 1)].name) + L"  \u25be", H_AUDIO, nullptr, nullptr);
+      const float down = cv_.height() - c.height();  // the list opens from the window, this lies at its bottom
+      audio_btn_ = {xr + 8, row.top + down, xr + 200, row.bottom + down};
+    }
+    const std::wstring title = match_title(e);
+    if (c.text_width(title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD) < xr - x - 16) c.text(title, {x + 8, y, xr, y + kRunH}, 15, kSoft, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     return;
   }
   const float iw = button_w(c, L"Set in", false, L"I") + 15, ow = button_w(c, L"Set out", false, L"O") + 15;
@@ -1012,6 +1051,12 @@ void LibraryWindow::paint_full(const Entry& e) {
   if (mixer > 0) paint_mixer(cv_, {W - 40 - 420, top - mixer + 10, W - 40, top});
   if (crew_clip()) paint_views(cv_, side_panel(), false, true);
   paint_deck(cv_, {40, H - 26 - deck, W - 40, H - 26}, e);
+}
+
+void LibraryWindow::show_full_screen() {
+  full_demo_ = full_ = true;
+  hover_id_ = 0;
+  InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void LibraryWindow::show_clip_editor(bool full, bool sound) {

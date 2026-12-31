@@ -684,6 +684,7 @@ bool LibraryWindow::open_at(int64_t* t, bool quietly) {
       return false;
     }
     player_.no_cursor = [this] { return full_ && bar_a_ <= 0; };
+    player_.on_double = [this] { if (!save_.open) go_full(!full_); };
     set_pace();
   }
   place_player();
@@ -1495,6 +1496,16 @@ void LibraryWindow::point_at_timeline(float part) {
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+std::wstring LibraryWindow::match_title(const Entry& e) const {
+  const std::wstring champ = shows_kda(e.stats) ? headline(e.stats) : L"";
+  std::wstring title = champ.empty() ? w(e.s.game_name) : champ;
+  const auto res = js(e.stats, "result");
+  if (res == "Win") title += L" \u2014 Victory";
+  if (res == "Lose") title += L" \u2014 Defeat";
+  if (res == "Tie") title += L" \u2014 Draw";
+  return title;
+}
+
 void LibraryWindow::paint_match() {
   const Entry* e = match();
   const Group* g = group();
@@ -1511,12 +1522,7 @@ void LibraryWindow::paint_match() {
   cv_.text(L"\u2039  " + (g ? g->name : std::wstring(L"Back")), back, 14, hover_id_ == H_BACK ? kCyan : kMuted);
   cv_.hit({kPad, y, kPad + 40 + cv_.text_width(g ? g->name : L"Back", 14), y + 30}, H_BACK);
   y += 36;
-  const std::wstring champ = shows_kda(st) ? headline(st) : L"";
-  std::wstring title = champ.empty() ? w(e->s.game_name) : champ;
-  auto res = js(st, "result");
-  if (res == "Win") title += L" \u2014 Victory";
-  if (res == "Lose") title += L" \u2014 Defeat";
-  if (res == "Tie") title += L" \u2014 Draw";
+  const std::wstring title = match_title(*e);
   {
     // Keep: protects the match from the storage cap and from compression.
     const float right = W - kPad - 340 - 24;
@@ -1603,7 +1609,9 @@ void LibraryWindow::paint_match() {
   cx += 6;
   cv_.text(clock, {cx, y, cx + 112, y + 40}, 13, kMuted);
   cx += e->s.duration_ms() >= 3'600'000 ? 112.f : 90.f;
-  paint_timeline(cv_, {cx, y + 2, kPad + left_w, y + 38}, *e);
+  const bool can_full = e->s.state != SessionState::Recording;
+  paint_timeline(cv_, {cx, y + 2, kPad + left_w - (can_full ? 54 : 0), y + 38}, *e);
+  if (can_full) full_button(cv_, {kPad + left_w - 40, y, kPad + left_w, y + 40});  // at the end of the line, where every player has it
   y += 48;
   auto small_btn = [&](float x, float yy, const std::wstring& t, int id, bool accent = false) {
     const float bw = cv_.text_width(t, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26;
@@ -1637,7 +1645,6 @@ void LibraryWindow::paint_match() {
       bx -= 8;
     };
     if (e->s.state != SessionState::Recording) right_btn(L"\u2702  Make a clip", H_CLIP_MODE);
-    if (e->s.state != SessionState::Recording) right_btn(L"Full screen", H_FULL);
     float lx = kPad + 170;
     for (auto [c, t] : std::initializer_list<std::pair<UINT32, const wchar_t*>>{
              {kCyan, L"Kills"}, {kBlue, L"Assists"}, {kRed, L"Deaths"}, {kGold, L"Objectives"}, {kPink, L"Your marks"},

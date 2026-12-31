@@ -216,6 +216,17 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   check(whole && over && gone && back, std::format("full screen fills the monitor, and the buttons go away and come back (fills {}, there {}, gone {}, back {})", whole, over, gone, back), true);
   check(!full_ && clip_.on && EqualRect(&now, &before), "Esc leaves full screen, and the window is where it was", true);
 
+  // A double click on the video does the same, and doesn't stop or start it.
+  {
+    const bool was = player_.playing();
+    const HWND video = player_.window();
+    auto twice = [&] { for (UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP}) SendMessageW(video, m, 0, MAKELPARAM(40, 40)); let_run(500); };
+    twice();
+    const bool in = full_;
+    twice();
+    check(in && !full_ && player_.playing() == was, "a double click on the video fills the screen, and another one goes back", true);
+  }
+
   // And save it, under a name typed in.
   press_on(H_CLIP_SAVE);
   for (wchar_t c : std::wstring(L"Nice: one?")) SendMessageW(hwnd_, WM_CHAR, c, 0);

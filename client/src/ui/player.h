@@ -61,6 +61,7 @@ class VideoPlayer {
   float rate() const { return rate_; }
   void swap(VideoPlayer& o);   // they trade videos, both play on; the click stays where it is
   std::function<void()> on_click;  // instead of play / pause
+  std::function<void()> on_double; // a double click
   std::function<bool()> no_cursor; // hide the mouse on it (full screen, nobody touching anything)
 
   int64_t true_position_ms() const;

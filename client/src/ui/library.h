@@ -94,6 +94,7 @@ class LibraryWindow {
   std::function<void(const ClipChoices&)> on_clip_choices;
   // For test pictures: the clip editor, full screen drawn inside the window, the save window at a certain step.
   void show_clip_editor(bool full = false, bool sound = false);
+  void show_full_screen();                  // just watching; hide_clip_editor() ends it
   void show_save_window(int step, bool discord);  // 0 the choices, 1 being saved, 2 done
   void hide_clip_editor();
   // Part of the self-test: makes a clip the way a player does, with clicks and keys (clip_tryout.cpp).
@@ -215,6 +216,9 @@ class LibraryWindow {
   void moved(HWND h, Canvas& c, float x, float y);
   void release(Canvas& c, float x, float y);
   void drag_to(float x, float y);
+  int64_t moment(int way) const;                           // where the highlight before or after this starts, -1: none
+  void full_button(Canvas& c, D2D1_RECT_F r);
+  std::wstring match_title(const Entry& e) const;          // "Poppy — Victory"
   void go_to(int64_t t);                                   // jump there; keeps playing, or shows that picture
   bool open_at(int64_t* t, bool quietly = false);          // the right file for that moment; *t becomes its own time
   void send_scrub();                                       // the video goes where the mouse is
