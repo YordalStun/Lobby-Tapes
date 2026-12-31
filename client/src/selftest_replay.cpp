@@ -409,18 +409,23 @@ void check_replay(const fs::path& where, const std::function<void(bool, const st
         INPUT in[3]{};
         for (int i = 0; i < 3; ++i) in[i].type = INPUT_KEYBOARD, in[i].ki.wVk = keys[up ? 2 - i : i], in[i].ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
         SendInput(3, in, sizeof(INPUT));
-        wait(80, [] { return false; });
+        wait(60, [] { return false; });
       }
-      wait(400, [] { return false; });
+      wait(500, [] { return false; });
     };
     // And without Windows telling it, as in a game that keeps such keys to itself.
     for (const bool told : {true, false}) {
       if (!told) deck.run_on([&] { UnregisterHotKey(win, 1); });
-      const int n = deck.state().opened;
-      press();
-      const bool shown = is_up() && deck.state().opened == n + 1;
-      press();
-      check(shown && !is_up() && deck.state().opened == n + 1, told ? "instant replay: one real press opens it, one hides it" : "instant replay: also in a game that keeps the keys from Windows", true);
+      int right = 0;
+      constexpr int kPresses = 10;
+      for (int i = 0; i < kPresses; ++i) {
+        const int n = deck.state().opened;
+        const bool was = is_up();
+        press();
+        right += is_up() != was && deck.state().opened == n + (was ? 0 : 1);
+      }
+      if (is_up()) key(1);
+      check(right == kPresses, std::format("{} ({} of {})", told ? "instant replay: one real press opens it, one hides it" : "instant replay: also in a game that keeps the keys from Windows", right, kPresses), true);
     }
   }
 
