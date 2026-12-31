@@ -216,6 +216,31 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
   check(whole && over && gone && back, std::format("full screen fills the monitor, and the buttons go away and come back (fills {}, there {}, gone {}, back {})", whole, over, gone, back), true);
   check(!full_ && clip_.on && EqualRect(&now, &before), "Esc leaves full screen, and the window is where it was", true);
 
+  // The button in the corner of the video: there while the mouse moves over it, gone when it's elsewhere.
+  {
+    RECT v;
+    GetWindowRect(player_.window(), &v);
+    POINT was;
+    GetCursorPos(&was);
+    SetCursorPos((v.left + v.right) / 2, (v.top + v.bottom) / 2);
+    let_run(200);
+    SetCursorPos((v.left + v.right) / 2 + 30, (v.top + v.bottom) / 2);
+    const bool mouse = WindowFromPoint({(v.left + v.right) / 2 + 30, (v.top + v.bottom) / 2}) == player_.window();
+    let_run(3000, [&] { return corner_a_ > 0.9f; });
+    const bool there = corner_ && IsWindowVisible(corner_);
+    RECT b{};
+    if (corner_) GetWindowRect(corner_, &b);
+    const bool inside = b.left > v.left && b.right <= v.right && b.top > v.top && b.bottom <= v.bottom;
+    if (there) for (UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP}) SendMessageW(corner_, m, 0, MAKELPARAM((b.right - b.left) / 2, (b.bottom - b.top) / 2));
+    let_run(500);
+    const bool in = full_, away = !IsWindowVisible(corner_);
+    if (full_) key(VK_ESCAPE);
+    SetCursorPos(0, 0);
+    let_run(3000, [&] { return corner_a_ <= 0; });
+    check(there && inside && in && away && corner_a_ <= 0, std::format("the full screen button comes up over the video and works (there {}, inside {}, works {}, gone {})", there, inside, in, corner_a_ <= 0), mouse);
+    SetCursorPos(was.x, was.y);
+  }
+
   // A double click on the video does the same, and doesn't stop or start it.
   {
     const bool was = player_.playing();

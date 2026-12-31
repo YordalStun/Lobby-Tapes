@@ -294,6 +294,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         player_.tick();
         follow();
         clip_tick();
+        corner_tick();
         ask_who_played(false);
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
@@ -1575,6 +1576,7 @@ void LibraryWindow::paint_match() {
     cv_.circle(c, hov ? 40.f : 36.f, kNight, 0.8f);
     draw_play(cv_.rt(), {c.x - 20, c.y - 20, c.x + 20, c.y + 20});
     cv_.hit(video_, H_PLAY);
+    if (e->s.state != SessionState::Recording) full_button(cv_, corner_place(), 0.85f);
   }
   }
   // Space beside the video (a wide window with a 16:9 picture): who else of the crew was there.
@@ -1725,7 +1727,7 @@ void LibraryWindow::paint_match() {
     cy += 26;
   };
   // Draw content first to measure, then the card behind it would need two passes: use a fixed height.
-  const bool has_stats = !champ.empty();
+  const bool has_stats = shows_kda(st) && !headline(st).empty();
   // What a game pack counted, in its own words.
   std::vector<std::pair<std::wstring, std::wstring>> counted;
   if (!has_stats && e->s.extra.contains("pack") && st.is_object())

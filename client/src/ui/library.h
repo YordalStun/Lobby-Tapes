@@ -217,7 +217,9 @@ class LibraryWindow {
   void release(Canvas& c, float x, float y);
   void drag_to(float x, float y);
   int64_t moment(int way) const;                           // where the highlight before or after this starts, -1: none
-  void full_button(Canvas& c, D2D1_RECT_F r);
+  void full_button(Canvas& c, D2D1_RECT_F r, float solid = 1);
+  D2D1_RECT_F corner_place() const;                        // in the corner of the video
+  void corner_tick();                                      // there while the mouse moves over the video
   std::wstring match_title(const Entry& e) const;          // "Poppy — Victory"
   void go_to(int64_t t);                                   // jump there; keeps playing, or shows that picture
   bool open_at(int64_t* t, bool quietly = false);          // the right file for that moment; *t becomes its own time
@@ -259,6 +261,7 @@ class LibraryWindow {
   bool clip_click(int id, int arg);
   bool clip_key(WPARAM k);
   void go_full(bool on);
+  void over_window(HWND* w);
   void paint_bar();                                        // full screen: what lies over the video
   void bar_tick();
   void wake();                                             // somebody touched something
@@ -440,6 +443,11 @@ class LibraryWindow {
   bool trying_ = false;         // the self-test is at work: nothing may wait for a click
   WINDOWPLACEMENT before_full_{sizeof(WINDOWPLACEMENT)};
   LONG_PTR style_before_ = 0;
+  HWND corner_ = nullptr;         // over the video: the button for full screen
+  Canvas corner_cv_;
+  float corner_a_ = 0;
+  ULONGLONG corner_woke_ = 0;
+  POINT corner_mouse_{};
   HWND bar_ = nullptr, side_ = nullptr;  // over a full screen video: the buttons, and everyone's view
   Canvas bar_cv_, side_cv_;
   float bar_a_ = 0;               // 0 gone, 1 there

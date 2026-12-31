@@ -433,9 +433,9 @@ int64_t LibraryWindow::moment(int way) const {
   return best;
 }
 
-void LibraryWindow::full_button(Canvas& c, D2D1_RECT_F r) {
+void LibraryWindow::full_button(Canvas& c, D2D1_RECT_F r, float solid) {
   const bool hov = hover_id_ == H_FULL;
-  c.fill(r, hov ? kPanel2 : kPanel, 1, 12);
+  c.fill(r, hov ? kPanel2 : kPanel, solid, 12);
   c.stroke(r, hov ? kCyan : 0xFFFFFF, hov ? 0.7f : 0.14f, 12);
   icon(c, kIconFull, (r.left + r.right) / 2 - 12, (r.top + r.bottom) / 2 - 12, 24, kText, 1, false, 2.1f);
   c.hit(r, H_FULL);
@@ -899,6 +899,61 @@ void LibraryWindow::paint_piece(Canvas& c, D2D1_RECT_F r, int sw, int sh) {
 
 // ---------------------------------------------------------------- full screen
 
+// A see-through window that lies over the video.
+void LibraryWindow::over_window(HWND* w) {
+  static const bool known = [&] {
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = bar_proc;
+    wc.hInstance = inst_;
+    wc.lpszClassName = L"LobbyTapesBar";
+    return RegisterClassW(&wc) != 0;
+  }();
+  (void)known;
+  if (!*w) *w = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"LobbyTapesBar", L"", WS_POPUP, 0, 0, 10, 10, hwnd_, nullptr, inst_, this);
+}
+
+D2D1_RECT_F LibraryWindow::corner_place() const { return {video_.right - 14 - 44, video_.bottom - 14 - 44, video_.right - 14, video_.bottom - 14}; }
+
+void LibraryWindow::corner_tick() {
+  if (full_) return;
+  over_window(&corner_);
+  POINT p;
+  GetCursorPos(&p);
+  const HWND under = WindowFromPoint(p);
+  const bool there = page_ == Page::Match && player_.is_open() && !save_.open && !(multicam_ && grid_) && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
+  const bool on = there && (under == player_.window() || under == corner_);
+  if (std::abs(p.x - corner_mouse_.x) > 1 || std::abs(p.y - corner_mouse_.y) > 1) {
+    corner_mouse_ = p;
+    if (on) corner_woke_ = GetTickCount64();
+  }
+  const bool show = on && (under == corner_ || GetTickCount64() - corner_woke_ < kQuietMs);
+  const float was = corner_a_;
+  corner_a_ = !there ? 0 : std::clamp(corner_a_ + (show ? 0.25f : -0.12f), 0.f, 1.f);
+  if (corner_a_ <= 0) {
+    if (was <= 0) return;
+    ShowWindow(corner_, SW_HIDE);
+    KillTimer(hwnd_, TIMER_BAR);
+    if (hover_id_ == H_FULL) hover_id_ = 0, tracking_ = false;
+    return;
+  }
+  if (was <= 0) SetTimer(hwnd_, TIMER_BAR, 33, nullptr);  // until it's gone again
+  const float s = (float)GetDpiForWindow(hwnd_) / 96.f;
+  const D2D1_RECT_F at = corner_place();
+  const int side = (int)std::lround(44 * s);
+  POINT o{(LONG)std::lround(at.left * s), (LONG)std::lround(at.top * s)};
+  ClientToScreen(hwnd_, &o);
+  const HBITMAP bmp = render_dib(side, side, [&](ID2D1RenderTarget* rt) {
+    rt->SetDpi(96.f * s, 96.f * s);
+    corner_cv_.begin_on(rt, 44, 44);
+    full_button(corner_cv_, {1, 1, 43, 43}, 0.85f);
+    corner_cv_.end_on();
+    corner_cv_.forget();
+  });
+  present_layered(corner_, bmp, o.x, o.y, side, side, (BYTE)std::lround(corner_a_ * 255));
+  DeleteObject(bmp);
+  if (!IsWindowVisible(corner_)) ShowWindow(corner_, SW_SHOWNOACTIVATE);
+}
+
 void LibraryWindow::go_full(bool on) {
   if (on == full_ || page_ != Page::Match) return;
   full_ = on;
@@ -915,16 +970,9 @@ void LibraryWindow::go_full(bool on) {
     SetWindowLongPtrW(hwnd_, GWL_STYLE, style_before_ & ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX));
     SetWindowPos(hwnd_, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
                  SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
-    static const bool known = [&] {
-      WNDCLASSW wc{};
-      wc.lpfnWndProc = bar_proc;
-      wc.hInstance = inst_;
-      wc.lpszClassName = L"LobbyTapesBar";
-      return RegisterClassW(&wc) != 0;
-    }();
-    (void)known;
-    for (HWND* b : {&bar_, &side_})
-      if (!*b) *b = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"LobbyTapesBar", L"", WS_POPUP, 0, 0, 10, 10, hwnd_, nullptr, inst_, this);
+    for (HWND* b : {&bar_, &side_}) over_window(b);
+    if (corner_) ShowWindow(corner_, SW_HIDE);
+    corner_a_ = 0;
     bar_a_ = 0;
     GetCursorPos(&cursor_);
     wake();
@@ -948,7 +996,8 @@ void LibraryWindow::go_full(bool on) {
 void LibraryWindow::wake() { woke_ = GetTickCount64(); }
 
 void LibraryWindow::bar_tick() {
-  if (!full_ || !bar_) return;
+  if (!full_) return corner_tick();
+  if (!bar_) return;
   // Only a mouse that really moved counts: Windows also reports it when something moves under it.
   POINT p;
   RECT all;
@@ -1015,7 +1064,7 @@ LRESULT CALLBACK LibraryWindow::bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
   if (!self) return DefWindowProcW(h, m, wp, lp);
   return guarded("full screen", [&]() -> LRESULT {
     const float x = self->dip((short)LOWORD(lp)), y = self->dip((short)HIWORD(lp));
-    Canvas& cv = h == self->side_ ? self->side_cv_ : self->bar_cv_;
+    Canvas& cv = h == self->corner_ ? self->corner_cv_ : h == self->side_ ? self->side_cv_ : self->bar_cv_;
     switch (m) {
       case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
       case WM_LBUTTONDOWN: self->wake(); self->press(h, cv, x, y); return 0;
