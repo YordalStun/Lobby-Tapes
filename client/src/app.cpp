@@ -152,6 +152,7 @@ class App {
   void open_setup();          // the first setup, also again from Settings
   void open_library();        // or the first setup while that is open
   void never_record_current();
+  void record_game(const std::string& id, const std::string& name, bool yes, const std::string& process = {});
   void selftest_from_ui();
   void start_benchmark(const Config* with = nullptr);
   bool can_restart() const;  // nothing is being recorded, saved or tested
@@ -292,6 +293,10 @@ int App::run(HINSTANCE inst, bool start_in_tray, bool after_setup) {
   library_.set_storage_cap(storage_limit_gb(cfg_));
   library_.set_mic_mono(cfg_.mic_mono);
   library_.on_settings = [this] { open_settings(); };
+  library_.records_game = [this](const std::string& id) { return cfg_.records(id); };
+  library_.on_record_game = [this](const std::string& id, const std::wstring& name, bool yes) { record_game(id, narrow(name), yes); };
+  library_.on_archive_game = [this](const std::wstring& name, const std::vector<std::wstring>& matches) { archive_.archive_now(name, matches); };
+  library_.on_choose_archive = [this] { open_settings(4); };
   library_.set_clip_choices({widen(cfg_.clips_dir), clip_quality_from(cfg_.clip_quality), clip_format_from(cfg_.clip_format)});
   library_.on_clip_choices = [this](const ui::LibraryWindow::ClipChoices& c) {
     cfg_.clips_dir = narrow(c.dir);
@@ -791,6 +796,10 @@ void App::detect() {
     og->name = pack->name;
     og->id = games::slug(og->name);
   }
+  if (!cfg_.records(og->id, og->exe)) {
+    other_seen_ = 0;
+    return;
+  }
   if (pack) {
     packs_->seen(pack->id, og->path);
     if (packs_->switch_on(*pack)) notify(widen(pack->name) + L" is set up", L"Close the game and start it again once, and its moments come by themselves.");
@@ -822,12 +831,30 @@ void App::detect() {
 
 void App::never_record_current() {
   if (!rec_ || current_.game != &other_) return;
-  cfg_.ignored_processes.push_back(other_.process);
+  // Not by its program if other games run in that too, like Java's.
+  const bool shared = pack_ && std::any_of(pack_->runs.begin(), pack_->runs.end(), [](auto& r) { return !r.title.empty(); });
+  const GameEntry g = other_;
+  notify(L"Won't record " + widen(g.name), L"You can allow it again in Settings \u203a Games.");
+  record_game(g.id, g.name, false, shared ? "" : g.process);
+}
+
+// From the Library, the tray or Settings.
+void App::record_game(const std::string& id, const std::string& name, bool yes, const std::string& process) {
+  cfg_.set_records(id, name, yes, process);
   save_config(paths::config_file(), cfg_);
   settings_.set_cfg(cfg_);
-  ignore_pid_ = current_.pid;
-  notify(L"Won't record " + widen(other_.name), L"You can allow it again in Settings \u203a Games.");
-  stop_recording("never record this game");
+  log_info("{} {}", yes ? "records again:" : "doesn't record any more:", id);
+  if (yes) ignore_pid_ = 0;
+  else if (rec_ && current_.game && current_.game->id == id) {
+    ignore_pid_ = current_.pid;
+    stop_recording("never record this game");
+  } else if (watch_ && watch_name_ == widen(name)) {
+    watch_->stop();
+    watch_.reset();
+    watch_name_.clear();
+    update_status();
+  }
+  library_.refresh();
 }
 
 void App::start_recording(const Found& f) {

@@ -18,6 +18,8 @@ json config_to_json(const Config& c) {
   j["recording"] = {{"quality", c.quality}, {"fps", c.fps}, {"bitrate_kbps", c.bitrate_kbps}, {"max_height", c.max_height},
                     {"live_codec", c.live_codec}, {"encoder", c.encoder}, {"games", games},
                     {"record_other_games", c.record_other_games}, {"ignored_processes", c.ignored_processes}};
+  auto& none = j["recording"]["no_record"] = json::array();
+  for (auto& g : c.no_record) none.push_back({{"id", g.id}, {"name", g.name}, {"process", g.process}});
   j["audio"] = {{"mic_device", c.mic_device}, {"discord_track", c.discord_track}, {"mic_mono", c.mic_mono}, {"aac_kbps", c.aac_kbps}};
   j["storage"] = {{"recordings_dir", c.recordings_dir}, {"archive_dir", c.archive_dir}, {"archive_cap_gb", c.archive_cap_gb},
                   {"cap_gb", c.storage_cap_gb}, {"retention_days", c.retention_days}};
@@ -63,6 +65,13 @@ Config config_from_json(const json& j) {
   get(r, "max_height", c.max_height);
   get(r, "live_codec", c.live_codec); get(r, "encoder", c.encoder);
   get(r, "record_other_games", c.record_other_games); get(r, "ignored_processes", c.ignored_processes);
+  if (r.contains("no_record") && r["no_record"].is_array())
+    for (auto& g : r["no_record"]) {
+      NoRecord n;
+      if (!g.is_object()) continue;
+      get(g, "id", n.id); get(g, "name", n.name); get(g, "process", n.process);
+      if (!n.id.empty()) c.no_record.push_back(n);
+    }
   if (r.contains("games") && r["games"].is_array()) {
     c.games.clear();
     for (auto& g : r["games"]) {
@@ -124,6 +133,15 @@ Config config_from_json(const json& j) {
   return c;
 }
 
+bool Config::records(const std::string& id, const std::string& process) const {
+  for (auto& g : games) if (g.id == id) return g.enabled;
+  return std::none_of(no_record.begin(), no_record.end(), [&](auto& g) { return g.id == id || (!process.empty() && to_lower(g.process) == to_lower(process)); });
+}
+void Config::set_records(const std::string& id, const std::string& name, bool yes, const std::string& process) {
+  for (auto& g : games) if (g.id == id) { g.enabled = yes; return; }
+  std::erase_if(no_record, [&](auto& g) { return g.id == id; });
+  if (!yes && !id.empty()) no_record.push_back({id, name.empty() ? id : name, process});
+}
 bool Config::replay_in(const std::string& game) const {
   return std::any_of(replay_games.begin(), replay_games.end(), [&](auto& g) { return g.id == game && g.on; });
 }

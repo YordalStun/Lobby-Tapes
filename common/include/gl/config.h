@@ -19,6 +19,11 @@ struct ReplayGame {
   bool on = false;
 };
 
+// A game you don't want recorded: known by its id in the Library, and by its program if that's known too.
+struct NoRecord {
+  std::string id, name, process;
+};
+
 struct Config {
   // Recording
   std::string quality = "balanced";  // light | balanced | high
@@ -29,7 +34,10 @@ struct Config {
   std::string encoder = "auto";      // auto | nvenc | software
   std::vector<GameEntry> games;
   bool record_other_games = true;    // games without a game pack: recorded, markers by hotkey only
-  std::vector<std::string> ignored_processes;  // "never record this exe"
+  std::vector<std::string> ignored_processes;  // "never record this exe", from before no_record
+  std::vector<NoRecord> no_record;             // games of `games` aren't in here: those have a switch of their own
+  bool records(const std::string& id, const std::string& process = {}) const;
+  void set_records(const std::string& id, const std::string& name, bool yes, const std::string& process = {});
 
   // Audio
   std::string mic_device;            // empty = Windows default

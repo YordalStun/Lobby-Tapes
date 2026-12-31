@@ -105,6 +105,12 @@ class LibraryWindow {
 
   // Stops playback, e.g. when a game starts.
   void stop_playback();
+  // A right click on a game. records: is it being recorded when you play it?
+  std::function<bool(const std::string& id)> records_game;
+  std::function<void(const std::string& id, const std::wstring& name, bool yes)> on_record_game;
+  std::function<void(const std::wstring& name, const std::vector<std::wstring>& matches)> on_archive_game;
+  std::function<void()> on_choose_archive;  // there's no archive folder yet
+  void game_menu(int group, POINT at);
   void show_multicam(bool grid);  // for test pictures: as if every view was here
   void show_crew_clip(bool full, bool grid);  // the same, making a clip with a few cuts in it
   void hide_multicam() { stop_multicam(); demo_here_ = false; demo_shapes_.clear(); angle_id_.clear(); }
@@ -333,6 +339,8 @@ class LibraryWindow {
   void play_from(int64_t ms);
   void place_player();
   void delete_match();
+  void delete_game(const Group& g);
+  bool stop_sending(const std::string& id);  // the copy for the crew. true: there was one
   void export_clip(int64_t start_ms, int64_t end_ms, const std::string& label, int highlight);
   int64_t time_at(float x) const;
   void toast(const std::wstring& t);

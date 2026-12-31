@@ -6,6 +6,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 #include "gl/config.h"
 
 namespace gl {
@@ -29,14 +30,19 @@ class ArchiveWorker {
   void start(HWND notify, const Config& cfg);
   void stop();
   void set_config(const Config& cfg);
-  void set_in_game(bool g) { in_game_ = g; if (g) abort_ = true; }
+  void set_in_game(bool g) { in_game_ = g; if (g) abort_ = true; else wake(); }
   void wake();
+  // You asked for these (folder names) to go to the archive: now, or after the game you're playing.
+  void archive_now(const std::wstring& what, const std::vector<std::wstring>& matches);
   std::string status() const;
 
  private:
   void run();
   void keep_to_limits(const Config& c);
   bool move_one(const Config& c);
+  void move_asked(const Config& c);
+  struct Asked { std::wstring what; std::vector<std::wstring> matches; int moved = 0; uint64_t bytes = 0; std::vector<std::wstring> left; std::string why; };
+  std::vector<Asked> asked_;  // under mu_
   void tell_moved();
   bool compress_one(const Config& c);
   void note(const std::wstring& s);

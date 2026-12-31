@@ -380,6 +380,15 @@ void SettingsWindow::loud_to(float x) {
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+// Every game that isn't recorded, whichever way that was said. An id that's empty: only its program is known.
+std::vector<NoRecord> SettingsWindow::not_recorded() const {
+  std::vector<NoRecord> l;
+  for (auto& g : cfg_.games) if (!g.enabled) l.push_back({g.id, g.name, g.process});
+  l.insert(l.end(), cfg_.no_record.begin(), cfg_.no_record.end());
+  for (auto& p : cfg_.ignored_processes) l.push_back({"", p, p});
+  return l;
+}
+
 void SettingsWindow::changed() {
   if (!save_config(paths::config_file(), cfg_)) saved_note_ = L"Couldn't save settings.json";
   else saved_note_ = L"Saved";
@@ -455,8 +464,9 @@ void SettingsWindow::click(float x, float y) {
       if (k >= 0 && k < (int)cfg_.games.size()) { cfg_.games[k].enabled = !cfg_.games[k].enabled; changed(); }
       break;
     case H_UNIGNORE:
-      if (k >= 0 && k < (int)cfg_.ignored_processes.size()) {
-        cfg_.ignored_processes.erase(cfg_.ignored_processes.begin() + k);
+      if (const auto l = not_recorded(); k >= 0 && k < (int)l.size()) {
+        if (l[(size_t)k].id.empty()) std::erase(cfg_.ignored_processes, l[(size_t)k].process);
+        else cfg_.set_records(l[(size_t)k].id, l[(size_t)k].name, true);
         changed();
       }
       break;
@@ -763,15 +773,15 @@ void SettingsWindow::paint() {
       heading(L"EVERYTHING ELSE");
       toggle(H_TOGGLE, K_OTHER_GAMES, L"Record other games too",
              L"Any full-screen or borderless game. Desktop apps and browsers are never recorded.", cfg_.record_other_games);
-      if (!cfg_.ignored_processes.empty()) {
-        heading(L"NEVER RECORD");
-        for (int i = 0; i < (int)cfg_.ignored_processes.size(); ++i) {
-          label(w(cfg_.ignored_processes[i]), L"", 52);
-          pill(control_box(120, 52), L"Allow again", H_UNIGNORE, i);
+      heading(L"NOT RECORDED");
+      if (const auto l = not_recorded(); !l.empty()) {
+        for (int i = 0; i < (int)l.size(); ++i) {
+          label(w(l[(size_t)i].name), L"", 52);
+          pill(control_box(120, 52), L"Record again", H_UNIGNORE, i);
           sep(52);
         }
       } else {
-        cv_.para(L"To stop a game being recorded, use \"Never record this game\" in the tray menu while it's running.",
+        cv_.para(L"Nothing. To stop a game being recorded, right-click it in the Library, or the tape next to the clock while you play. It then waits here until you want it recorded again.",
                  {cx, y + 10, cx + cw, y + 50}, 12.5f, kMuted);
         y += 50;
       }

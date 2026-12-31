@@ -34,6 +34,9 @@ std::wstring who_has(const fs::path& dir);
 // finish_deletes does it. false: nothing changed.
 bool delete_match(const fs::path& dir, void* window, bool* later);
 
+// Only the first half of that, for many at once: gone from the app now, finish_deletes takes the files.
+bool mark_deleted(const fs::path& dir);
+
 // Tries again for the ones that were still held. Returns how many are left. Also run when the app starts,
 // before anything can have opened them.
 int finish_deletes(const MatchFolders& folders);

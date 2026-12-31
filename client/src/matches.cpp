@@ -185,12 +185,16 @@ std::wstring who_has(const fs::path& dir) {
   return out;
 }
 
+bool mark_deleted(const fs::path& dir) {
+  return atomic_write(dir / kDeleted, "deleted in Lobby Tapes, its files go when nothing has them open any more\n");
+}
+
 bool delete_match(const fs::path& dir, void* window, bool* later) {
   *later = false;
   if (recycle_match(dir, window, 1500)) return true;
   const std::wstring who = who_has(dir);
   log_warn("storage: {} is still open in: {}", narrow(dir.filename().wstring()), who.empty() ? "(Windows doesn't say)" : narrow(who));
-  if (!atomic_write(dir / kDeleted, "deleted in Lobby Tapes, its files go when nothing has them open any more\n")) return false;
+  if (!mark_deleted(dir)) return false;
   *later = true;
   return true;
 }

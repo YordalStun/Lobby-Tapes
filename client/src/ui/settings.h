@@ -49,6 +49,7 @@ class SettingsWindow {
   void paint();
   void click(float x, float y);
   void changed();
+  std::vector<NoRecord> not_recorded() const;
   void dropdown(int key, D2D1_RECT_F at);
   float dip(int px) const;
 

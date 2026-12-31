@@ -436,6 +436,7 @@ void ArchiveWorker::run() {
     }
     first = false;
     abort_ = false;
+    move_asked(c);
     keep_to_limits(c);
 
     if ((!c.archive_enabled && c.archive_dir.empty()) || in_game_) continue;
@@ -572,6 +573,66 @@ bool ArchiveWorker::move_one(const Config& c) {
     log_info("storage: {} couldn't move to the archive yet: {}", narrow(it->filename().wstring()), err);
   }
   return false;
+}
+
+void ArchiveWorker::archive_now(const std::wstring& what, const std::vector<std::wstring>& matches) {
+  {
+    std::lock_guard lk(mu_);
+    asked_.push_back({.what = what, .matches = matches});
+  }
+  wake();
+}
+
+// Also the ones you kept, and today's: you asked for it. Never so many that the archive has to remove others for them.
+void ArchiveWorker::move_asked(const Config& c) {
+  const fs::path main = paths::recordings(c), arch = paths::archive(c);
+  for (;;) {
+    Asked job;
+    {
+      std::lock_guard lk(mu_);
+      if (asked_.empty() || in_game_ || stop_) return;
+      job = std::move(asked_.front());
+      asked_.erase(asked_.begin());
+    }
+    uint64_t held = 0;
+    if (c.archive_cap_gb && !arch.empty()) for (auto& x : stored(arch)) held += x.bytes;
+    while (!job.matches.empty() && !stop_ && !in_game_) {
+      const std::wstring name = job.matches.back();
+      const fs::path dir = main / name;
+      const auto s = load_session(dir / L"session.json");
+      if (!s) { job.matches.pop_back(); continue; }  // gone meanwhile
+      set_status(std::format("Moving {} to the archive, {} to go", s->game_name, job.matches.size()));
+      const uint64_t size = dir_bytes(dir), room = arch.empty() ? 0 : archive_room(main, arch);
+      std::string err;
+      if (arch.empty()) err = "the archive folder isn't there";
+      else if (s->state == SessionState::Recording) err = "it's still being recorded";
+      else if (waits_for_lan(*s, unix_ms())) err = "it's still being sent to your crew's server";
+      else if (c.archive_cap_gb && held + size > (uint64_t)c.archive_cap_gb * kGB) err = "the archive has reached its cap";
+      else if (room != UINT64_MAX && size > room) err = "the archive's drive is full";
+      else if (move_match(dir, arch, [this] { return stop_ || in_game_; }, &err)) {
+        ++job.moved, job.bytes += size, held += size;
+        log_info("storage: moved {} to the archive, as asked", narrow(name));
+        job.matches.pop_back();
+        tell_moved();
+        continue;
+      }
+      if (err == "cancelled") break;
+      log_info("storage: {} couldn't move to the archive: {}", narrow(name), err);
+      job.why = err;
+      job.left.push_back(name);
+      job.matches.pop_back();
+    }
+    set_status("");
+    if (stop_) return;
+    if (!job.matches.empty()) {  // a game started: the rest comes after it
+      std::lock_guard lk(mu_);
+      asked_.insert(asked_.begin(), std::move(job));
+      return;
+    }
+    std::wstring t = std::format(L"{}: {} recording{} moved to the archive ({}).", job.what, job.moved, job.moved == 1 ? L"" : L"s", widen(format_bytes(job.bytes)));
+    if (!job.left.empty()) t += std::format(L" {} stayed: {}.", job.left.size(), widen(job.why));
+    note(t);
+  }
 }
 
 void ArchiveWorker::tell_moved() {

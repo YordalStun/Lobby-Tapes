@@ -623,3 +623,20 @@ TEST("background: every job runs exactly once, however short") {
   }
   CHECK_EQ(wrong, 0);
 }
+
+TEST("config: games you don't want recorded, and back again") {
+  auto c = gl::Config::defaults();
+  CHECK(c.records("lol") && c.records("hades-ii", "Hades2.exe"));
+  c.set_records("lol", "League of Legends", false);
+  c.set_records("hades-ii", "Hades II", false);
+  c.set_records("hades-ii", "Hades II", false);  // twice is once
+  c.set_records("skate", "skate.", false, "Skate.exe");
+  c = gl::config_from_json(gl::config_to_json(c));
+  CHECK(!c.records("lol") && !c.records("hades-ii") && !c.records("another-name", "skate.EXE"));
+  CHECK(c.records("another-name", "other.exe") && c.records("another-name"));
+  CHECK_EQ(c.no_record.size(), size_t{2});  // League has a switch of its own
+  c.set_records("lol", "", true);
+  c.set_records("hades-ii", "", true);
+  c.set_records("skate", "", true);
+  CHECK(c.records("lol") && c.records("hades-ii") && c.records("x", "Skate.exe") && c.no_record.empty());
+}

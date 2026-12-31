@@ -334,6 +334,15 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         return TRUE;
       }
       break;
+    case WM_RBUTTONUP: {
+      if (page_ != Page::Home || save_.open || on_the_way_) return 0;
+      const auto* on = cv_.hit_at(dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp)));
+      if (!on || on->id != H_GAME) return 0;
+      POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+      ClientToScreen(hwnd_, &p);
+      game_menu(on->arg, p);
+      return 0;
+    }
     case WM_LBUTTONUP: release(cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
     case WM_LBUTTONDBLCLK: return 0;
     case WM_XBUTTONUP:
@@ -715,9 +724,7 @@ void LibraryWindow::delete_match() {
   measured_.clear();
   // The copy for the crew that's being made or sent of it stops too.
   const std::string id = e->s.id, sending = "game:" + id;
-  const auto t = hub_ ? hub_->transfers().find(sending) : std::nullopt;
-  const bool stopped = t && t->state != Transfer::Done && t->state != Transfer::Failed;
-  if (stopped) hub_->cancel(sending);
+  const bool stopped = stop_sending(id);
   const HCURSOR was = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
   bool later = false;
   const bool gone = gl::delete_match(e->folder, hwnd_, &later);
@@ -733,6 +740,92 @@ void LibraryWindow::delete_match() {
   go(Page::Game);
   refresh();
   if (later) toast(L"Deleted. Its files go to the Recycle Bin as soon as nothing uses them any more.");
+}
+
+bool LibraryWindow::stop_sending(const std::string& id) {
+  const std::string sending = "game:" + id;
+  const auto t = hub_ ? hub_->transfers().find(sending) : std::nullopt;
+  const bool stopped = t && t->state != Transfer::Done && t->state != Transfer::Failed;
+  if (stopped) hub_->cancel(sending);
+  return stopped;
+}
+
+void LibraryWindow::game_menu(int group, POINT at) {
+  if (group < 0 || group >= (int)groups_.size()) return;
+  const Group g = groups_[(size_t)group];  // a copy: the list can change while the menu is open
+  const fs::path main = root_;
+  uint64_t bytes = 0, here_bytes = 0;
+  std::vector<std::wstring> here;  // not in the archive yet
+  int n = 0;
+  for (int i : g.idx) {
+    const auto& e = entries_[(size_t)i];
+    if (e.s.state == SessionState::Recording) continue;
+    ++n, bytes += e.bytes;
+    if (std::error_code ec; fs::equivalent(fs::path(e.folder).parent_path(), main, ec)) here.push_back(fs::path(e.folder).filename().wstring()), here_bytes += e.bytes;
+  }
+  const bool records = !records_game || records_game(g.id);
+  enum { OPEN = 1, RECORD, ARCHIVE, REMOVE };
+  HMENU m = CreatePopupMenu();
+  AppendMenuW(m, MF_STRING, OPEN, L"Open");
+  AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(m, MF_STRING, RECORD, records ? L"Don't record this game" : L"Record this game again");
+  AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+  const std::wstring dots = archive_.empty() ? L"\u2026" : L"";
+  AppendMenuW(m, MF_STRING | (here.empty() ? MF_GRAYED : 0), ARCHIVE,
+              here.empty() ? (n ? L"All footage is in the archive" : L"Archive all footage") : std::format(L"Archive all footage{}\t{}", dots, gb(here_bytes)).c_str());
+  AppendMenuW(m, MF_STRING | (n ? 0 : MF_GRAYED), REMOVE, std::format(L"Delete all footage\u2026\t{}", gb(bytes)).c_str());
+  SetMenuDefaultItem(m, OPEN, FALSE);
+  const int r = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, 0, hwnd_, nullptr);
+  DestroyMenu(m);
+  if (r == OPEN) {
+    game_id_ = g.id;
+    go(this->group() ? Page::Game : Page::Home);
+  } else if (r == RECORD) {
+    if (on_record_game) on_record_game(g.id, g.name, !records);
+    toast(records ? g.name + L" won't be recorded any more. Allow it again here, or in Settings \u203a Games." : g.name + L" is recorded again when you play it.");
+  } else if (r == ARCHIVE) {
+    if (archive_.empty()) {
+      if (MessageBoxW(hwnd_, L"You don't have an archive folder yet. It's a second place for old recordings, best on another drive. They stay in the Library.\n\nChoose one now?",
+                      L"Lobby Tapes", MB_YESNO | MB_ICONQUESTION) == IDYES && on_choose_archive) on_choose_archive();
+      return;
+    }
+    if (on_archive_game) on_archive_game(g.name, here);
+    toast(std::format(L"Moving {} recording{} of {} to the archive. You can keep using the app.", here.size(), here.size() == 1 ? L"" : L"s", g.name));
+  } else if (r == REMOVE) {
+    delete_game(g);
+  }
+}
+
+void LibraryWindow::delete_game(const Group& g) {
+  std::vector<std::pair<std::string, std::wstring>> all;  // by name: the list may have changed since it was drawn
+  uint64_t bytes = 0;
+  int kept = 0;
+  for (auto& e : entries_)
+    if (e.s.game_id == g.id && e.s.state != SessionState::Recording) all.push_back({e.s.id, e.folder}), bytes += e.bytes, kept += e.s.kept;
+  if (all.empty()) return;
+  std::wstring msg = std::format(L"Delete all {} recording{} of {} ({})?\n\n", all.size(), all.size() == 1 ? L"" : L"s", g.name, gb(bytes));
+  if (kept) msg += std::format(L"{} of them you marked with Keep. {} too.\n\n", kept, kept == 1 ? L"It goes" : L"Those go");
+  msg += L"They go to the Recycle Bin. What doesn't fit in there is deleted for good.\n\nClips in your Clips folder and what's on your crew's server stay.";
+  if (MessageBoxW(hwnd_, msg.c_str(), L"Lobby Tapes", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+  stop_multicam();
+  stop_clip_mode();
+  frames_.let_go();
+  waves_.let_go();
+  player_.close();
+  if (measuring_) *measuring_ = true;
+  measured_.clear();
+  size_t gone = 0;
+  for (auto& [id, folder] : all) {
+    const bool stopped = stop_sending(id);
+    if (gl::mark_deleted(folder)) ++gone;
+    else if (stopped) { hub_->transfers().forget_cancel("game:" + id); continue; }
+    if (stopped) hub_->transfers().remove("game:" + id);
+  }
+  log_info("library: deleted {} of {} recordings of {}", gone, all.size(), g.id);
+  refresh();
+  finish_deleting();
+  toast(gone == all.size() ? std::format(L"Deleted {} recording{} of {}.", gone, gone == 1 ? L"" : L"s", g.name)
+                           : std::format(L"Deleted {} of {}. Lobby Tapes isn't allowed to change the other folders.", gone, all.size()));
 }
 
 // Something still had a deleted match open: keep trying for a while. What's left then goes when the app starts next time.
@@ -1180,6 +1273,12 @@ void LibraryWindow::paint_home() {
       cv_.fill(c, kNight, 0.75f, 13);
       cv_.text(chip, c, 12.5f, wins >= losses ? kGreen : kGold, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    if (records_game && !records_game(gr.id)) {
+      const std::wstring off = L"Not recorded";
+      const D2D1_RECT_F c{r.left + 14, r.top + 14, r.left + 34 + cv_.text_width(off, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), r.top + 40};
+      cv_.fill(c, kNight, 0.75f, 13);
+      cv_.text(off, c, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     cv_.text(gr.name, {r.left + 20, r.bottom - 84, r.right - 20, r.bottom - 52}, 22, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     const int n = (int)gr.idx.size();

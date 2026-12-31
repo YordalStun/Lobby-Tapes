@@ -488,11 +488,12 @@ ID2D1Bitmap* Canvas::load(const std::filesystem::path& file) {
   ComPtr<IWICBitmapDecoder> dec;
   ComPtr<IWICBitmapFrameDecode> fr;
   ComPtr<IWICFormatConverter> conv;
+  ComPtr<IWICBitmap> whole;  // read now: the drawing would otherwise keep the file open, and its match couldn't move or go
   if (FAILED(wic_->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) ||
       FAILED(dec->GetFrame(0, &fr)) || FAILED(wic_->CreateFormatConverter(&conv)) ||
       FAILED(conv->Initialize(fr.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
                               WICBitmapPaletteTypeMedianCut)) ||
-      FAILED(rt_->CreateBitmapFromWicBitmap(conv.Get(), nullptr, &p.bmp)))
+      FAILED(wic_->CreateBitmapFromSource(conv.Get(), WICBitmapCacheOnLoad, &whole)) || FAILED(rt_->CreateBitmapFromWicBitmap(whole.Get(), nullptr, &p.bmp)))
     return nullptr;
   p.failed = false;
   return p.bmp.Get();

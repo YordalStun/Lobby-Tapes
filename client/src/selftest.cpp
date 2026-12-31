@@ -38,6 +38,7 @@
 #include "lan.h"
 #include "server_link.h"
 #include <nlohmann/json.hpp>
+#include "ui/canvas.h"
 #include "ui/gfx.h"
 #include "video_encoder.h"
 #include "ui/player.h"
@@ -643,6 +644,61 @@ void check_moves(const fs::path& where, Report& rep) {
   fs::remove_all(where, ec);
 }
 
+// What a right click on a game does: its footage to the archive, or away. While the Library shows pictures of it.
+void check_footage(const fs::path& where, Report& rep) {
+  const fs::path main = where / L"main", arch = where / L"archive";
+  std::error_code ec;
+  fs::remove_all(where, ec);
+  fs::create_directories(arch, ec);
+  // The smallest picture there is: a bitmap of 2 x 2.
+  std::string bmp(70, '\0');
+  const unsigned char head[] = {'B', 'M', 70, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24};
+  for (size_t i = 0; i < sizeof head; ++i) bmp[i] = (char)head[i];
+  std::vector<std::wstring> names;
+  for (int i = 1; i <= 3; ++i) {
+    Session s;
+    s.id = std::format("2026-01-0{}_2000_lol", i);
+    s.game_id = "lol", s.game_name = "League of Legends";
+    s.state = SessionState::Complete;
+    s.kept = i == 2;
+    names.push_back(widen(s.id));
+    fs::create_directories(main / names.back(), ec);
+    save_session(main / names.back() / L"session.json", s);
+    atomic_write(main / names.back() / L"recording.mp4", std::string(100'000, 'v'));
+    atomic_write(main / names.back() / L"thumb.jpg", bmp);
+  }
+  const HWND win = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 200, 200, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  ui::Canvas cv;
+  int drawn = 0;
+  if (cv.begin(win)) {
+    for (auto& n : names) drawn += cv.picture(main / n / L"thumb.jpg", {0, 0, 100, 100}, 0);
+    cv.end();
+  }
+  Config c = Config::defaults();
+  c.recordings_dir = narrow(main.wstring()), c.archive_dir = narrow(arch.wstring());
+  c.archive_enabled = false;
+  auto in = [&](const fs::path& folder) { return match_dirs({folder}).size(); };
+  {
+    ArchiveWorker w;
+    w.start(nullptr, c);
+    w.set_in_game(true);
+    w.archive_now(L"League of Legends", names);
+    Sleep(400);
+    const bool waited = in(main) == 3;
+    w.set_in_game(false);
+    for (int i = 0; i < 100 && in(arch) < 3; ++i) Sleep(50);
+    rep.check(drawn == 3 && waited && in(arch) == 3 && in(main) == 0, std::format("all footage of a game goes to the archive after the game, also while its pictures are shown ({} pictures, {} moved)", drawn, in(arch)));
+    w.stop();
+  }
+  bool marked = true;
+  for (auto& n : names) marked &= mark_deleted(arch / n);
+  const bool gone = in(arch) == 0;
+  rep.check(marked && gone && finish_deletes({main, arch}) == 0 && fs::is_empty(arch, ec), "all footage of a game is deleted at once");
+  cv.forget();
+  DestroyWindow(win);
+  fs::remove_all(where, ec);
+}
+
 int run_selftest(SelftestKind kind) {
   Report rep;
   rep.out.open(paths::logs() / L"selftest.log", std::ios::trunc);
@@ -779,6 +835,7 @@ int run_selftest(SelftestKind kind) {
   if (ic) DestroyIcon(ic);
 
   check_moves(fs::temp_directory_path() / L"LobbyTapesMoves", rep);
+  check_footage(fs::temp_directory_path() / L"LobbyTapesFootage", rep);
 
   // Machine capabilities: informative only (CI has no GPU, sound card or display session).
   rep.check(WindowCapture::supported(), "Windows.Graphics.Capture available", false);
