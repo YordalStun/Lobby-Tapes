@@ -5,6 +5,10 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Instant replay opens in more games: also in those that keep the keys to themselves, and in those Windows wrongly takes for full screen. If there's nothing to show, it says so over the game.
+
+## Build 289
+
 - Instant replay: press Ctrl + Alt + X in a game to watch the last 20 seconds on a tape deck, while the recording goes on. Drag the timeline, make it small, medium or large, and press the same keys to hide and mute it at once. Off until you switch it on for a game, in Settings, Instant replay. For games in borderless or a window.
 - The crew server for Docker comes with every version now, as a file of its own on the release page.
 

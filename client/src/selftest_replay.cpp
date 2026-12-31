@@ -394,6 +394,29 @@ void check_replay(const fs::path& where, const std::function<void(bool, const st
   check(grows && again.right - again.left == last, "instant replay: the buttons make it small, medium and large, and it's as large the next time:" + sizes, true);
   key(1);
 
+  // Really pressed: however many ways it comes in, one press is one press.
+  if (game) {
+    auto press = [&] {
+      const WORD keys[] = {VK_CONTROL, VK_MENU, VK_F11};
+      for (const bool up : {false, true}) {
+        INPUT in[3]{};
+        for (int i = 0; i < 3; ++i) in[i].type = INPUT_KEYBOARD, in[i].ki.wVk = keys[up ? 2 - i : i], in[i].ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+        SendInput(3, in, sizeof(INPUT));
+        wait(80, [] { return false; });
+      }
+      wait(400, [] { return false; });
+    };
+    // And without Windows telling it, as in a game that keeps such keys to itself.
+    for (const bool told : {true, false}) {
+      if (!told) deck.run_on([&] { UnregisterHotKey(win, 1); });
+      const int n = deck.state().opened;
+      press();
+      const bool shown = is_up() && deck.state().opened == n + 1;
+      press();
+      check(shown && !is_up() && deck.state().opened == n + 1, told ? "instant replay: one real press opens it, one hides it" : "instant replay: also in a game that keeps the keys from Windows", true);
+    }
+  }
+
   // Hiding, whatever it's doing: right after the key, while it opens, while it's dragged, slow, while it saves.
   double worst = 0;
   int bad = 0;

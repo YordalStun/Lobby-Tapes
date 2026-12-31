@@ -20,7 +20,9 @@ struct ReplayNews {
     Saved,          // a clip: `file`, from_ms to to_ms of the recording
     NotSaved,       // `text` says why
     KeyTaken,       // another app has that key: `text`
-    NeedsBorderless // the game has the whole screen to itself
+    NeedsBorderless,// the game may have the whole screen to itself, then the deck can't be seen
+    NothingYet,     // the recording has only just begun
+    CantShow        // the log says why
   } what = Changed;
   std::string size;
   float x = 1, y = 0;

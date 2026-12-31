@@ -375,6 +375,12 @@ struct ReplayDeck::Impl {
   std::map<std::pair<int, int>, ComPtr<IDWriteTextFormat>> fonts;
   ComPtr<ID2D1SolidColorBrush> ink;
   std::vector<int> taken;                // the keys that are ours now
+  // Some games tell Windows to keep such keys from other apps while they're in front, so the keys are also looked at.
+  // One press can come both ways: what the other way brought just before doesn't count again.
+  enum Way { Told, Seen };
+  struct Watched { Hotkey key; bool held = true; int64_t came[2] = {}; };
+  std::map<int, Watched> watched;
+  bool said_whole_screen = false;        // once for each recording
   mutable std::mutex st_mu;
   State st;
 
@@ -427,11 +433,50 @@ struct ReplayDeck::Impl {
 
   void take_key(int id, const std::string& key) {
     if (key.empty()) return;
-    if (register_hotkey(hwnd, id, key)) taken.push_back(id);
-    else if (id == HK_SHOW) tell({.what = ReplayNews::KeyTaken, .text = key});
+    if (register_hotkey(hwnd, id, key)) {
+      taken.push_back(id);
+      if (const auto k = parse_hotkey(key)) watched[id] = {.key = *k};  // held until it's seen up: not a press from before
+    } else if (id == HK_SHOW) tell({.what = ReplayNews::KeyTaken, .text = key});
   }
   void drop_keys(bool all) {
     std::erase_if(taken, [&](int id) { return (all || id != HK_SHOW) && UnregisterHotKey(hwnd, id); });
+    std::erase_if(watched, [&](auto& w) { return all || w.first != HK_SHOW; });
+  }
+  bool in_front() const {
+    const HWND front = GetForegroundWindow();
+    if (!rec.game || !front || front == rec.game || GetAncestor(front, GA_ROOTOWNER) == GetAncestor(rec.game, GA_ROOTOWNER)) return true;
+    DWORD a = 0, b = 0;
+    GetWindowThreadProcessId(front, &a);
+    GetWindowThreadProcessId(rec.game, &b);
+    return a && a == b;  // another window of the game
+  }
+  static bool is_down(int vk) { return GetAsyncKeyState(vk) < 0; }
+  void look_at_keys() {
+    if (watched.empty()) return;
+    const bool ours = in_front();
+    const UINT mods = (is_down(VK_CONTROL) ? MOD_CONTROL : 0) | (is_down(VK_MENU) ? MOD_ALT : 0) | (is_down(VK_SHIFT) ? MOD_SHIFT : 0) | (is_down(VK_LWIN) || is_down(VK_RWIN) ? MOD_WIN : 0);
+    std::vector<int> now;
+    for (auto& [id, w] : watched) {
+      const bool down = is_down((int)w.key.vk);
+      if (down && !w.held && ours && mods == (w.key.mods & ~(UINT)MOD_NOREPEAT)) now.push_back(id);
+      w.held = down;
+    }
+    for (int id : now) pressed(id, Seen);
+  }
+  void pressed(int id, Way way) {
+    if (const auto w = watched.find(id); w != watched.end()) {
+      const int64_t t = qpc_100ns();
+      if (t - w->second.came[1 - way] < 2'500'000) return;
+      w->second.came[way] = t;
+    }
+    if (id == HK_SHOW) {
+      log_info("replay: key pressed{}, it's {}", way == Seen ? " (seen before Windows told)" : "", open ? "open: hiding it" : "hidden: opening it");
+      toggle_now();
+      if (const auto w = watched.find(id); w != watched.end()) w->second.came[way] = qpc_100ns();  // opening can take a moment
+    } else if (!open) return;
+    else if (id == HK_BACK) back();
+    else if (id == HK_SLOW) slower();
+    else if (id == HK_SAVE) save();
   }
 
   // ---- opening and hiding
@@ -487,15 +532,23 @@ struct ReplayDeck::Impl {
   }
 
   void show() {
-    if (open || !rec.ring) return;
+    if (open) return;
+    if (!rec.ring) return log_info("replay: no game is being recorded");
     QUERY_USER_NOTIFICATION_STATE q = QUNS_ACCEPTS_NOTIFICATIONS;
-    if (SUCCEEDED(SHQueryUserNotificationState(&q)) && q == QUNS_RUNNING_D3D_FULL_SCREEN) return tell({.what = ReplayNews::NeedsBorderless});
+    if (SUCCEEDED(SHQueryUserNotificationState(&q)) && q == QUNS_RUNNING_D3D_FULL_SCREEN) {
+      // Windows also says so of games it can very well draw over: open it all the same.
+      log_info("replay: Windows says the game has the whole screen to itself");
+      if (!std::exchange(said_whole_screen, true)) tell({.what = ReplayNews::NeedsBorderless});
+    }
     auto got = rec.ring->take();
-    if (!got || got->to_ms - got->from_ms < 500) return;  // the recording has only just begun
+    if (!got || got->to_ms - got->from_ms < 500) {  // the recording has only just begun
+      log_info("replay: nothing to show yet ({} ms, {} bytes)", got ? got->to_ms - got->from_ms : 0, rec.ring->bytes());
+      return tell({.what = ReplayNews::NothingYet});
+    }
     HMONITOR mon = nullptr;
     area = place_of_game(rec.game, &mon);
     prepare(mon);
-    if (!card.gpu) return;
+    if (!card.gpu) return tell({.what = ReplayNews::CantShow});
     take = std::make_shared<const ReplayTake>(std::move(*got));
     const int mine = ++turn;
     open = playing = true;
@@ -534,6 +587,7 @@ struct ReplayDeck::Impl {
       std::lock_guard lk(st_mu);
       ++st.opened;
     }
+    log_info("replay: open, {}x{} at {},{} with the last {} ms", (int)d.at.w, (int)d.at.h, (int)d.at.x, (int)d.at.y, length());
     remember();
   }
 
@@ -948,17 +1002,22 @@ struct ReplayDeck::Impl {
     const int64_t now = qpc_100ns();
     if (now - checked_t > 3'000'000) {  // you went to another window, or the game did
       checked_t = now;
-      const HWND front = GetForegroundWindow();
-      if (rec.game && (!IsWindow(rec.game) || IsIconic(rec.game) || (front && front != rec.game && GetAncestor(front, GA_ROOTOWNER) != GetAncestor(rec.game, GA_ROOTOWNER)))) { hide(); return false; }
+      if (rec.game && (!IsWindow(rec.game) || IsIconic(rec.game) || !in_front())) {
+        wchar_t name[64] = L"";
+        GetClassNameW(GetForegroundWindow(), name, 64);
+        log_info("replay: hidden, the game isn't in front any more ({} is)", narrow(name));
+        hide();
+        return false;
+      }
     }
-    if (!film || film->failed()) { hide(); return false; }
+    if (!film || film->failed()) { log_warn("replay: hidden, there are no pictures"); hide(); tell({.what = ReplayNews::CantShow}); return false; }
     if (runs() && at() >= length()) jump(0);  // round and round until you've seen enough
     int64_t which = -1;
     const auto f = film->at(take->from_ms + at(), &which);
     if (f && which != drew_ms) {
       if (!pic.put(card, f.get(), std::max(8, (int)d.video.w), std::max(8, (int)d.video.h))) {
         if (card.lost()) lost();
-        else { log_warn("replay: its pictures can't be drawn"); hide(); }
+        else { log_warn("replay: its pictures can't be drawn"); hide(); tell({.what = ReplayNews::CantShow}); }
         return false;
       }
       drew_ms = which;
@@ -1016,11 +1075,7 @@ struct ReplayDeck::Impl {
         return 0;
       }
       case WM_HOTKEY:
-        if (w == HK_SHOW) toggle_now();
-        else if (!open) break;
-        else if (w == HK_BACK) back();
-        else if (w == HK_SLOW) slower();
-        else if (w == HK_SAVE) save();
+        pressed((int)w, Told);
         return 0;
       case WM_LET_GO:
         if (open || (int)w != turn) return 0;
@@ -1092,8 +1147,9 @@ struct ReplayDeck::Impl {
         DispatchMessageW(&m);
       }
       if (!go) break;
+      guarded("the replay's keys", [&] { look_at_keys(); });
       if (open) busy = guarded("the replay", [&] { return step(); }, false);
-      if (!busy) MsgWaitForMultipleObjectsEx(0, nullptr, open ? 30 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+      if (!busy) MsgWaitForMultipleObjectsEx(0, nullptr, !watched.empty() ? 15 : open ? 30 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
     hide();
     drop_keys(true);
@@ -1152,11 +1208,13 @@ void ReplayDeck::look(const Look& l) {
 void ReplayDeck::recording(std::shared_ptr<ReplayRing> ring, HWND game, const std::string& id, const std::wstring& name, const fs::path& clips) {
   if (p_) p_->post([p = p_.get(), ring = std::move(ring), game, id, name, clips] {
     p->rec = {ring, game, id, name, clips};
+    p->said_whole_screen = false;
     p->drop_keys(true);
     p->take_key(HK_SHOW, p->set.key);
     HMONITOR mon = nullptr;
     p->area = Impl::place_of_game(game, &mon);
     p->prepare(mon);
+    log_info("replay: ready for {}, key {}{}", narrow(name), p->set.key, p->taken.empty() ? " (not ours)" : "");
   });
 }
 

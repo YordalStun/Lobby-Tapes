@@ -946,7 +946,9 @@ void App::deck_news(const ui::ReplayNews& n) {
     }
     case W::NotSaved: notify(L"The replay wasn't saved", widen(n.text)); break;
     case W::KeyTaken: notify(L"Instant replay needs another key", L"Another app is using " + widen(n.text) + L". Choose others in Settings \u203a Instant replay."); break;
-    case W::NeedsBorderless: notify(L"Instant replay needs borderless", L"This game has the whole screen to itself. Set it to Borderless in its video settings."); break;
+    case W::NeedsBorderless: notify(L"Instant replay", L"If you can't see it, set the game to Borderless in its video settings."); break;
+    case W::NothingYet: badge_.show(current_.hwnd, L"Instant replay", L"Nothing to show yet, try again in a moment", false, false); break;
+    case W::CantShow: badge_.show(current_.hwnd, L"Instant replay", L"It can't be shown. The log says why", false, false); break;
   }
 }
 
