@@ -394,6 +394,13 @@ void check_replay(const fs::path& where, const std::function<void(bool, const st
   check(grows && again.right - again.left == last, "instant replay: the buttons make it small, medium and large, and it's as large the next time:" + sizes, true);
   key(1);
 
+  // "Lobby Tapes is active": there without the keyboard, and gone by itself.
+  deck.hello(game, L"Lobby Tapes is active", L"Recording a made-up game");
+  const HWND tag = deck.state().tag;
+  const bool said = wait(3000, [&] { return IsWindowVisible(tag) != 0; });
+  const bool kept = !game || GetForegroundWindow() == game;
+  check(said && kept && wait(8000, [&] { return !IsWindowVisible(tag); }), "overlay: says it's active when a game starts, and goes away again", true);
+
   // Really pressed: however many ways it comes in, one press is one press.
   if (game) {
     auto press = [&] {
@@ -500,6 +507,7 @@ bool replay_pictures(const fs::path& out, const std::string& name) {
     deck.start(GetModuleHandleW(nullptr), nullptr, 0);
     ui::ReplayDeck::Setup set{"Ctrl+Alt+X", "Ctrl+Alt+B", "Ctrl+Alt+S", "Ctrl+Alt+C", "m", 1, 0.2f, true};
     deck.look({w.c, w.folder, w.replay, w.id != "low"});
+    deck.hello(screen.in_front() ? screen.hwnd : nullptr, L"Lobby Tapes is active", L"Ctrl+Alt+X shows the last 20 seconds");
     deck.recording(g.ring, screen.in_front() ? screen.hwnd : nullptr, "shots", L"A game", where);
     for (const char* size : {"m", "s", "l"}) {
       if (sw != 1920 && std::string(size) != "m" && sw != 1280) continue;

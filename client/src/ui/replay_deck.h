@@ -59,6 +59,8 @@ class ReplayDeck {
   // A game is being recorded: from now on the key works. `name`: for the clips' file names.
   void recording(std::shared_ptr<ReplayRing> ring, HWND game, const std::string& id, const std::wstring& name, const std::filesystem::path& clips);
   void recording_over();
+  // "Lobby Tapes is active" for a few seconds, as soon as the game is in front. For any game, with or without the replay.
+  void hello(HWND game, const std::wstring& title, const std::wstring& text);
   void toggle();                                    // what the key does
 
   // For the tests and their pictures.
@@ -67,7 +69,7 @@ class ReplayDeck {
     int64_t at_ms = 0;                              // 0..kLength
     int64_t shown_ms = -1;                          // the time of the picture on it, on the recording's clock
     int64_t from_ms = 0, to_ms = 0;
-    HWND window = nullptr, over = nullptr;
+    HWND window = nullptr, over = nullptr, tag = nullptr;
     RECT place{};
     int opened = 0;
     double hid_in_ms = 0;                           // from the key to hidden and silent

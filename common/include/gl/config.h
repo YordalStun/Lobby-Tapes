@@ -54,6 +54,7 @@ struct Config {
   std::string hotkey_toggle = "Ctrl+Alt+R";
   std::string hotkey_library = "Ctrl+Alt+L";
   bool badge_enabled = true;         // decided: on by default
+  bool hello_enabled = true;         // "Lobby Tapes is active" over the game when it starts
   bool badge_sound = true;           // decided: on by default (covers exclusive fullscreen)
   int highlight_pre_s = 30;
   int highlight_post_s = 10;

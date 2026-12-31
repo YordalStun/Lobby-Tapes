@@ -26,7 +26,7 @@ constexpr float kNav = 220, kPad = 30;
 enum HitId { H_NAV = 1, H_TEMPLATE, H_ADVANCED, H_DROP, H_TOGGLE, H_HOTKEY, H_MINUS, H_PLUS, H_BUTTON, H_GAME, H_UNIGNORE, H_VOLUME, H_REPLAY };
 enum Key {
   K_NONE, K_QUALITY, K_FPS, K_ENCODER, K_CODEC, K_BITRATE, K_MIC, K_DISCORD, K_MIC_MONO, K_AAC, K_HK_MARK, K_HK_TOGGLE,
-  K_HK_LIB, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
+  K_HK_LIB, K_HELLO, K_BADGE, K_SOUND, K_PRE, K_POST, K_OTHER_GAMES, K_DIR, K_CAP, K_ARCH_DIR, K_ARCH_CAP, K_RETENTION, K_ARCHIVE_ON,
   K_ARCHIVE_CODEC, K_ARCHIVE_WINDOW, K_START_WIN, K_SERVER_OPEN, K_SELFTEST, K_FIRST_SETUP,
   K_OPEN_LOGS, K_OPEN_DATA, K_RES, K_BENCH_ASK, K_BENCH_YES, K_BENCH_NO, K_BENCH_STOP, K_BENCH_USE, K_UPDATE, K_AUTO_UPDATE, K_THEME, K_MOVING, K_SOUNDS, K_VOLUME,
   K_HK_REPLAY, K_HK_RP_BACK, K_HK_RP_SLOW, K_HK_RP_SAVE
@@ -428,6 +428,7 @@ void SettingsWindow::click(float x, float y) {
       switch (k) {
         case K_DISCORD: cfg_.discord_track = !cfg_.discord_track; break;
         case K_MIC_MONO: cfg_.mic_mono = !cfg_.mic_mono; break;
+        case K_HELLO: cfg_.hello_enabled = !cfg_.hello_enabled; break;
         case K_BADGE: cfg_.badge_enabled = !cfg_.badge_enabled; break;
         case K_SOUND: cfg_.badge_sound = !cfg_.badge_sound; break;
         case K_OTHER_GAMES: cfg_.record_other_games = !cfg_.record_other_games; break;
@@ -722,6 +723,7 @@ void SettingsWindow::paint() {
         choice(K_ENCODER, L"Encoder", L"NVENC records on the graphics card with almost no effect on your frame rate.");
       }
       heading(L"WHILE YOU PLAY");
+      toggle(H_TOGGLE, K_HELLO, L"Say so when a game starts", L"\u201cLobby Tapes is active\u201d over the game for a few seconds. If you see it, the replay can show there too.", cfg_.hello_enabled);
       toggle(H_TOGGLE, K_BADGE, L"Show a badge when a moment is marked", L"A small pill at the top of the screen for 2 seconds.", cfg_.badge_enabled);
       toggle(H_TOGGLE, K_SOUND, L"Play a chime when a moment is marked", L"Useful in exclusive fullscreen, where the badge can't show.", cfg_.badge_sound);
       break;

@@ -26,7 +26,7 @@ json config_to_json(const Config& c) {
   j["replay"] = {{"games", rg}, {"hotkey", c.hotkey_replay}, {"hotkey_back", c.hotkey_replay_back}, {"hotkey_slow", c.hotkey_replay_slow},
                  {"hotkey_save", c.hotkey_replay_save}, {"size", c.replay_size}, {"x", c.replay_x}, {"y", c.replay_y}, {"sound", c.replay_sound}};
   j["markers"] = {{"hotkey_marker", c.hotkey_marker}, {"hotkey_toggle", c.hotkey_toggle},
-                  {"hotkey_library", c.hotkey_library}, {"badge_enabled", c.badge_enabled},
+                  {"hotkey_library", c.hotkey_library}, {"badge_enabled", c.badge_enabled}, {"hello_enabled", c.hello_enabled},
                   {"badge_sound", c.badge_sound}, {"highlight_pre_s", c.highlight_pre_s},
                   {"highlight_post_s", c.highlight_post_s}};
   j["archive"] = {{"codec", c.archive_codec}, {"quality", c.archive_quality},
@@ -81,7 +81,7 @@ Config config_from_json(const json& j) {
   get(s, "cap_gb", c.storage_cap_gb); get(s, "retention_days", c.retention_days);
   json m = j.value("markers", json::object());
   get(m, "hotkey_marker", c.hotkey_marker); get(m, "hotkey_toggle", c.hotkey_toggle);
-  get(m, "hotkey_library", c.hotkey_library); get(m, "badge_enabled", c.badge_enabled);
+  get(m, "hotkey_library", c.hotkey_library); get(m, "badge_enabled", c.badge_enabled); get(m, "hello_enabled", c.hello_enabled);
   get(m, "badge_sound", c.badge_sound); get(m, "highlight_pre_s", c.highlight_pre_s);
   get(m, "highlight_post_s", c.highlight_post_s);
   json ar = j.value("archive", json::object());

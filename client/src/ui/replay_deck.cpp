@@ -23,6 +23,7 @@
 #include "gl/replay_layout.h"
 #include "gl/util.h"
 #include "ui/gfx.h"
+#include "ui/mark.h"
 
 namespace gl::ui {
 namespace {
@@ -343,6 +344,7 @@ struct ReplayDeck::Impl {
   UINT msg = 0;
   std::thread th;
   std::atomic<bool> up{false};
+  HWND tag = nullptr;                    // "Lobby Tapes is active", when a game starts
   HWND hwnd = nullptr, over = nullptr;   // the deck, and what flies across it (the mouse goes through that)
 
   // Only on its thread from here on.
@@ -351,7 +353,8 @@ struct ReplayDeck::Impl {
   int looks = 0;                         // counts them, for the picture with the pieces
   struct { std::shared_ptr<ReplayRing> ring; HWND game = nullptr; std::string id; std::wstring name; fs::path clips; } rec;
   Card card;
-  Pane pane, sky;
+  Pane pane, sky, tag_pane;
+  struct { HWND game = nullptr; std::wstring title, text; int64_t asked_t = 0, shown_t = 0; bool still = false; } hi;
   Picture pic;
   std::shared_ptr<const ReplayTake> take;
   std::unique_ptr<ReplayFilm> film;
@@ -403,7 +406,7 @@ struct ReplayDeck::Impl {
     st.at_ms = at();
     st.from_ms = take ? take->from_ms : 0;
     st.to_ms = take ? take->to_ms : 0;
-    st.window = hwnd, st.over = over;
+    st.window = hwnd, st.over = over, st.tag = tag;
     st.place = {(LONG)d.at.x, (LONG)d.at.y, (LONG)d.at.right(), (LONG)d.at.bottom()};
     if (!open) st.shown_ms = -1;
   }
@@ -442,12 +445,13 @@ struct ReplayDeck::Impl {
     std::erase_if(taken, [&](int id) { return (all || id != HK_SHOW) && UnregisterHotKey(hwnd, id); });
     std::erase_if(watched, [&](auto& w) { return all || w.first != HK_SHOW; });
   }
-  bool in_front() const {
+  bool in_front() const { return in_front(rec.game); }
+  static bool in_front(HWND game) {
     const HWND front = GetForegroundWindow();
-    if (!rec.game || !front || front == rec.game || GetAncestor(front, GA_ROOTOWNER) == GetAncestor(rec.game, GA_ROOTOWNER)) return true;
+    if (!game || !front || front == game || GetAncestor(front, GA_ROOTOWNER) == GetAncestor(game, GA_ROOTOWNER)) return true;
     DWORD a = 0, b = 0;
     GetWindowThreadProcessId(front, &a);
-    GetWindowThreadProcessId(rec.game, &b);
+    GetWindowThreadProcessId(game, &b);
     return a && a == b;  // another window of the game
   }
   static bool is_down(int vk) { return GetAsyncKeyState(vk) < 0; }
@@ -528,6 +532,7 @@ struct ReplayDeck::Impl {
     ink.Reset();
     pane.let_go();
     sky.let_go();
+    tag_pane.let_go();
     card = {};
   }
 
@@ -991,6 +996,58 @@ struct ReplayDeck::Impl {
   void paint_sky() {
     if (flies() && sky.chain) sky.draw([this](ID2D1DeviceContext* rt) { draw_sky(rt); }, 0);
   }
+  // ---- "Lobby Tapes is active": made in the same way as the deck, so where you see this you'll see the replay
+
+  void tag_away() {
+    if (!hi.asked_t) return;
+    hi = {};
+    ShowWindow(tag, SW_HIDE);
+    tag_pane.let_go();
+    if (!rec.ring) let_go_of_card();  // it was only here for this
+  }
+  void tag_step() {
+    constexpr float kIn = 0.2f, kStay = 4.5f, kOut = 0.5f;
+    if (!hi.asked_t) return;
+    const int64_t now = qpc_100ns();
+    if (hi.game && !IsWindow(hi.game)) return tag_away();
+    if (!hi.shown_t) {  // not before you're looking at the game
+      if (!in_front(hi.game) || (hi.game && IsIconic(hi.game))) {
+        if (now - hi.asked_t > 1'800'000'000) { log_info("overlay: the game never came to the front"); tag_away(); }
+        return;
+      }
+      HMONITOR mon = nullptr;
+      const Box on = place_of_game(hi.game, &mon);
+      prepare(mon);
+      const float u = std::clamp(on.h / 1080, 0.8f, 2.5f);
+      const int w = (int)(360 * u), h = (int)(64 * u);
+      if (!card.gpu || !tag_pane.fit(card, w, h)) { log_warn("overlay: it can't be shown"); return tag_away(); }
+      hi.shown_t = now;
+      draw_tag(0);
+      SetWindowPos(tag, HWND_TOPMOST, (int)(on.x + (on.w - (float)w) / 2), (int)(on.y + 28 * u), w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+      log_info("overlay: \"Lobby Tapes is active\" is over the game");
+      return;
+    }
+    const float t = (float)(now - hi.shown_t) / 1e7f;
+    if (t > kIn + kStay + kOut) return tag_away();
+    const float a = t < kIn ? t / kIn : t < kIn + kStay ? 1 : 1 - (t - kIn - kStay) / kOut;
+    if (a < 1 || !hi.still) draw_tag(a);
+    hi.still = a >= 1;
+  }
+  void draw_tag(float a) {
+    const bool ok = tag_pane.draw([&](ID2D1DeviceContext* rt) {
+      const auto& c = wear.c;
+      const float W = (float)tag_pane.w, H = (float)tag_pane.h, u = H / 64;
+      rt->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::Matrix3x2F::Identity(), a), nullptr);
+      const D2D1_RECT_F shell{1, 1, W - 1, H - 1};
+      across_fill(rt, shell, 15 * u, c.panel2, c.night, true);
+      rt->DrawRoundedRectangle({shell, 15 * u, 15 * u}, brush(rt, c.accent), std::max(1.f, 1.4f * u));
+      draw_mark(rt, {14 * u, 8 * u, 62 * u, 56 * u});
+      text(rt, hi.title, {76 * u, 10 * u, W - 12 * u, 34 * u}, 16 * u, c.text, true);
+      text(rt, hi.text, {76 * u, 33 * u, W - 12 * u, 54 * u}, 12.5f * u, c.muted);
+      rt->PopLayer();
+    }, 0);
+    if (!ok && card.lost()) let_go_of_card();
+  }
   void lost() {  // the graphics card was reset: away with it, the next time it's a new one
     log_warn("replay: the graphics card went away");
     hide();
@@ -1060,9 +1117,10 @@ struct ReplayDeck::Impl {
     if (!hwnd || !PostMessageW(hwnd, WM_DO, 0, reinterpret_cast<LPARAM>(p))) delete p;
   }
   static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_NCHITTEST && (GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) return HTTRANSPARENT;
     if (m == WM_NCCREATE) SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
     auto* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(h, GWLP_USERDATA));
-    if (!self || h != self->hwnd) return m == WM_NCHITTEST && self && h == self->over ? HTTRANSPARENT : DefWindowProcW(h, m, w, l);
+    if (!self || h != self->hwnd) return DefWindowProcW(h, m, w, l);
     return guarded("the replay's window", [&] { return self->handle(m, w, l); }, LRESULT{0});
   }
   LRESULT handle(UINT m, WPARAM w, LPARAM l) {
@@ -1135,7 +1193,9 @@ struct ReplayDeck::Impl {
     hwnd = CreateWindowExW(ex, L"LobbyTapesReplay", L"Lobby Tapes replay", WS_POPUP, 0, 0, 8, 8, nullptr, nullptr, inst, this);
     over = CreateWindowExW(ex | WS_EX_TRANSPARENT | WS_EX_LAYERED, L"LobbyTapesReplay", L"", WS_POPUP, 0, 0, 8, 8, hwnd, nullptr, inst, this);
     SetLayeredWindowAttributes(over, 0, 255, LWA_ALPHA);
-    pane.hwnd = hwnd, sky.hwnd = over;
+    tag = CreateWindowExW(ex | WS_EX_TRANSPARENT | WS_EX_LAYERED, L"LobbyTapesReplay", L"", WS_POPUP, 0, 0, 8, 8, nullptr, nullptr, inst, this);
+    SetLayeredWindowAttributes(tag, 0, 255, LWA_ALPHA);
+    pane.hwnd = hwnd, sky.hwnd = over, tag_pane.hwnd = tag;
     remember();
     up = true;
     MSG m;
@@ -1148,17 +1208,20 @@ struct ReplayDeck::Impl {
       }
       if (!go) break;
       guarded("the replay's keys", [&] { look_at_keys(); });
+      guarded("the note over the game", [&] { tag_step(); });
       if (open) busy = guarded("the replay", [&] { return step(); }, false);
-      if (!busy) MsgWaitForMultipleObjectsEx(0, nullptr, !watched.empty() ? 15 : open ? 30 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+      if (!busy) MsgWaitForMultipleObjectsEx(0, nullptr, !watched.empty() || hi.asked_t ? 15 : open ? 30 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
     hide();
+    tag_away();
     drop_keys(true);
     film.reset();
     sound.close();
     let_go_of_card();
+    DestroyWindow(tag);
     DestroyWindow(over);
     DestroyWindow(hwnd);
-    hwnd = over = nullptr;
+    hwnd = over = tag = nullptr;
     CoUninitialize();
   }
 };
@@ -1221,11 +1284,19 @@ void ReplayDeck::recording(std::shared_ptr<ReplayRing> ring, HWND game, const st
 void ReplayDeck::recording_over() {
   if (p_) p_->post([p = p_.get()] {
     p->hide();
+    p->tag_away();
     p->drop_keys(true);
     p->rec = {};
     p->film.reset();
     p->sound.close();
     p->let_go_of_card();  // nothing of it stays behind on the graphics card
+  });
+}
+
+void ReplayDeck::hello(HWND game, const std::wstring& title, const std::wstring& text) {
+  if (p_) p_->post([p = p_.get(), game, title, text] {
+    p->tag_away();
+    p->hi = {.game = game, .title = title, .text = text, .asked_t = qpc_100ns()};
   });
 }
 

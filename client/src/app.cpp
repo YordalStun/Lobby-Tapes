@@ -866,6 +866,8 @@ void App::start_recording(const Found& f) {
     settings_.set_cfg(cfg_);
   }
   deck_on();
+  if (cfg_.hello_enabled)
+    deck_.hello(f.hwnd, L"Lobby Tapes is active", cfg_.replay_in(f.game->id) ? widen(cfg_.hotkey_replay) + L" shows the last 20 seconds" : L"Recording " + widen(f.game->name));
   notify(L"Recording " + widen(f.game->name), L"Press " + widen(cfg_.hotkey_marker) + L" to mark a moment." +
          (cfg_.replay_in(f.game->id) ? L"\n" + widen(cfg_.hotkey_replay) + L" shows the last 20 seconds." : L""));
   tray_update();
