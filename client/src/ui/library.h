@@ -446,6 +446,10 @@ class LibraryWindow {
   HWND corner_ = nullptr;         // over the video: the button for full screen
   Canvas corner_cv_;
   float corner_a_ = 0;
+  LONG started_at_ = 0;           // the click that started the video, on Windows' message clock
+  ULONGLONG started_tick_ = 0;    // 0: that's over
+  bool second_click();            // is this the second half of a double click on a video that wasn't open yet?
+  bool skip_up_ = false;
   ULONGLONG corner_woke_ = 0;
   POINT corner_mouse_{};
   HWND bar_ = nullptr, side_ = nullptr;  // over a full screen video: the buttons, and everyone's view

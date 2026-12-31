@@ -299,7 +299,7 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
       return 0;
-    case WM_LBUTTONDOWN: press(hwnd_, cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
+    case WM_LBUTTONDOWN: skip_up_ = false; press(hwnd_, cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
     case WM_FRAME_READY: InvalidateRect(hwnd_, nullptr, FALSE); return 0;
     case WM_CLIP_SAVED: {
       std::unique_ptr<ClipDone> d(reinterpret_cast<ClipDone*>(lp));
@@ -344,8 +344,12 @@ LRESULT LibraryWindow::handle(UINT m, WPARAM wp, LPARAM lp) {
       game_menu(on->arg, p);
       return 0;
     }
-    case WM_LBUTTONUP: release(cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
-    case WM_LBUTTONDBLCLK: return 0;
+    case WM_LBUTTONUP:
+      if (std::exchange(skip_up_, false)) return 0;
+      release(cv_, dip(GET_X_LPARAM(lp)), dip(GET_Y_LPARAM(lp))); return 0;
+    case WM_LBUTTONDBLCLK:
+      if (page_ == Page::Match && player_.is_open() && second_click()) skip_up_ = true, go_full(true);
+      return 0;
     case WM_XBUTTONUP:
       if (save_.open) close_save();
       else if (full_) go_full(false);
@@ -586,8 +590,10 @@ void LibraryWindow::click(Canvas& c, float x, float y) {
     case H_ROOT: ShellExecuteW(hwnd_, L"open", root_.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
     case H_REFRESH: refresh(); break;
     case H_PLAY:
-      if (!player_.is_open()) play_from(0);
-      else player_.toggle();
+      if (!player_.is_open()) {
+        started_at_ = GetMessageTime(), started_tick_ = GetTickCount64();
+        play_from(0);
+      } else player_.toggle();
       break;
     case H_TIMELINE: {
       if (hover_kill_ >= 0 && hover_kill_ < (int)kills_.size()) {  // a friend's kill: from their eyes
@@ -685,12 +691,18 @@ bool LibraryWindow::open_at(int64_t* t, bool quietly) {
       return false;
     }
     player_.no_cursor = [this] { return full_ && bar_a_ <= 0; };
+    player_.on_click = [this] { if (std::exchange(skip_up_, false)) return; second_click() ? go_full(true) : player_.toggle(); };
     player_.on_double = [this] { if (!save_.open) go_full(!full_); };
     set_pace();
   }
   place_player();
   *t = std::max<int64_t>(0, ms - src.start_ms);
   return true;
+}
+
+bool LibraryWindow::second_click() {
+  const ULONGLONG tick = std::exchange(started_tick_, 0);  // opening can take a while, so it's when it was clicked that counts
+  return tick && GetTickCount64() - tick < 5000 && (DWORD)(GetMessageTime() - started_at_) < GetDoubleClickTime();
 }
 
 void LibraryWindow::play_from(int64_t ms) {

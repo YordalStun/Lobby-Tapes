@@ -249,6 +249,18 @@ void LibraryWindow::try_clipping(const std::string& id, const fs::path& clips, b
     twice();
     const bool in = full_;
     twice();
+    // Not opened yet: the first click starts it, the second one mustn't stop it again.
+    player_.close();
+    SendMessageW(hwnd_, WM_PAINT, 0, 0);
+    started_at_ = GetMessageTime(), started_tick_ = GetTickCount64();
+    play_from(0);
+    if (player_.on_click) player_.on_click();
+    let_run(3000, [&] { return player_.playing(); });
+    const bool first = full_ && player_.wants_play();
+    go_full(false);
+    player_.pause();
+    let_run(300);
+    check(first, "and also on one that isn't playing yet: it starts, on the whole screen", true);
     check(in && !full_ && player_.playing() == was, "a double click on the video fills the screen, and another one goes back", true);
   }
 
