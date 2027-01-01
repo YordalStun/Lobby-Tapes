@@ -69,6 +69,7 @@ function alerts(){const m=S.machine,s=S.settings,cap=S.media.cap_bytes,o=[];
  if(S.promised_bytes>cap)o.push(["",`The crews' spaces add up to ${size(S.promised_bytes)}, more than the ${size(cap)} in total. That's fine until most crews fill theirs.`]);
  if(!s.open_crews)o.push(["","Nobody new can start a crew right now."]);
  if(s.encode_on&&!S.encoding.available)o.push(["","Making videos smaller is on, but ffmpeg isn't on this server."]);
+ const tc=S.encoding.test&&S.encoding.test.codecs;if(s.encode_on&&tc&&tc[s.encode_codec]&&!tc[s.encode_codec].ok)o.push(["","This server can't make the format you chose. Pick another one under Encoding."]);
  if(S.update&&S.update.newest&&!s.auto_update)o.push(["",`Build ${S.update.newest} is out. Install it under Server.`]);
  return o.map(([c,t])=>`<div class="alert ${c}">${esc(t)}</div>`).join("")}
 const V={

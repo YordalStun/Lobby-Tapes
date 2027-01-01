@@ -84,6 +84,34 @@ std::vector<std::string> Tools::encoders_for(const std::string& codec) const {
   return out;
 }
 
+std::string Tools::working(const std::string& codec) const {
+  {
+    std::lock_guard lk(mu_);
+    if (auto it = working_.find(codec); it != working_.end()) return it->second;
+  }
+  std::string found;
+  std::error_code ec;
+  const fs::path raw = fs::temp_directory_path(ec) / ("lobbytapes-" + random_hex(6) + ".yuv");
+  constexpr int W = 640, H = 360, N = 8;
+  if (atomic_write(raw, std::string(static_cast<size_t>(W * H * 3 / 2 * N), '\x60'))) {
+    MediaInfo src;
+    src.codec = "rawvideo"; src.width = W; src.height = H; src.fps = 30; src.seconds = static_cast<double>(N) / 30;
+    EncodeTarget t;
+    t.codec = codec;
+    for (auto& e : encoders_for(codec)) {
+      auto cmd = command(raw, "-", src, t, e);
+      cmd.insert(std::find(cmd.begin(), cmd.end(), std::string("-i")), {"-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", std::format("{}x{}", W, H), "-r", "30"});
+      cmd.erase(std::find(cmd.begin(), cmd.end(), std::string("-movflags")), cmd.end());
+      cmd.insert(cmd.end(), {"-f", "null", "-"});
+      if (run_program(cmd, 30'000).code == 0) { found = e; break; }
+      log_info("{} doesn't work on this machine", e);
+    }
+  }
+  fs::remove(raw, ec);
+  std::lock_guard lk(mu_);
+  return working_[codec] = found;
+}
+
 std::vector<std::string> Tools::command(const fs::path& in, const fs::path& out, const MediaInfo& src, const EncodeTarget& t,
                                         const std::string& enc) const {
   std::vector<std::string> a{ffmpeg_.string(), "-hide_banner", "-v", "error", "-nostdin", "-y", "-progress", "pipe:1"};
@@ -206,14 +234,13 @@ std::string Encoder::encoder_for(const std::string& codec) const {
     if (test_.contains("codecs") && test_["codecs"].contains(codec))
       if (auto e = test_["codecs"][codec].value("encoder", std::string{}); !e.empty()) return e;  // the one that worked in the test
   }
-  auto all = tools_.encoders_for(codec);
-  return all.empty() ? std::string{} : all.front();
+  return tools_.working(codec);
 }
 
-std::optional<EncodeHost::Job> Encoder::next_job(const RunSettings& s, int64_t left) {
+std::optional<EncodeHost::Job> Encoder::next_job(const RunSettings& s, int64_t left, std::string* cant) {
   const int64_t whole = s.encode_start == s.encode_end ? 24 * 3600'000LL : static_cast<int64_t>((s.encode_end - s.encode_start + 1440) % 1440) * 60'000LL;
   for (auto& j : host_.waiting()) {
-    if (encoder_for(j.target.codec).empty()) { host_.mark(j.id, "failed", "this server's ffmpeg can't make " + j.target.label()); continue; }
+    if (encoder_for(j.target.codec).empty()) { *cant = j.target.label(); continue; }  // it stays in the queue: another format may be chosen
     const double x = speed(j.target);
     if (x > 0 && j.seconds > 0) {
       const auto need = static_cast<int64_t>(j.seconds / x * 1.1 * 1000);
@@ -234,14 +261,18 @@ void Encoder::loop() {
   if (!run_) return;
   if (want_test_.exchange(false)) run_test();
   const RunSettings s = host_.settings();
+  // Whoever runs a server for everyone should see what it can do without having to ask.
+  if (bool none; s.cloud && s.encode_on && tools_.ready() && ((void)[&] { std::lock_guard lk(mu_); none = !test_.contains("codecs"); }(), none)) run_test();
   if (!tools_.ready()) return say("ffmpeg isn't on this server, so it can't make videos smaller");
   if (!s.encode_on && !now_) return say("Off");
   const int64_t left = window_left_ms(s);
   if (left <= 0) return say(std::format("Waits until {:02}:{:02}", s.encode_start / 60, s.encode_start % 60));
   if (auto why = host_.hold(); !why.empty()) return say("Waiting: " + why);
-  auto job = next_job(s, left);
+  std::string cant;
+  auto job = next_job(s, left, &cant);
   if (!job) {
     now_ = false;
+    if (!cant.empty()) return say("This server can't make " + cant + ". Choose another format");
     return say(host_.waiting().empty() ? "Nothing left to do" : "The rest won't fit before the quiet hours end");
   }
   cancel_ = false;

@@ -1437,17 +1437,20 @@ TEST("cloud: a crew fills its own space and never another's") {
 TEST("cloud: each crew's videos are made smaller its own way, and stay locked") {
   Tools t;
   if (!t.ready()) return;
-  Cloud c({{"encode_on", true}, {"encode_start", "00:00"}, {"encode_end", "00:00"}, {"encode_codec", "h264"}, {"encode_height", 360}});
+  Cloud c({{"encode_on", true}, {"encode_start", "00:00"}, {"encode_end", "00:00"}, {"encode_codec", "av1"}, {"encode_height", 360}});
   auto ann = c.start("Own", "ann"), bob = c.start("Off", "bob"), cat = c.start("Usual", "cat");
   std::string err;
-  CHECK(c.e.srv->set_crew(c.id("Own"), {{"encode", {{"how", "own"}, {"encode_codec", "h264"}, {"encode_height", 240}, {"encode_quality", "small"}}}}, &err, "test"));
+  CHECK(c.e.srv->set_crew(c.id("Own"), {{"encode", {{"how", "own"}, {"encode_codec", "av1"}, {"encode_height", 240}, {"encode_quality", "small"}}}}, &err, "test"));
   CHECK(c.e.srv->set_crew(c.id("Off"), {{"encode", {{"how", "off"}}}}, &err, "test"));
   CHECK(!c.e.srv->set_crew(c.id("Off"), {{"encode", {{"how", "own"}, {"encode_codec", "mp3"}}}}, &err, "test"));
   const fs::path clip = c.e.dir / "clip.mp4";
-  CHECK_EQ(run_program({t.ffmpeg(), "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "6M",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", clip.string()}, 60'000).code, 0);
+  // Made with what the ffmpeg that comes with the server has: no test pictures of its own, and AV1 on any machine.
+  const fs::path raw = c.e.dir / "picture.yuv";
+  CHECK(write_test_picture(raw));
+  CHECK_EQ(run_program({t.ffmpeg(), "-y", "-nostdin", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "1280x720", "-r", "30", "-stream_loop", "2", "-i", raw.string(), "-c:v", "libsvtav1", "-preset", "12", "-crf", "15",
+                        clip.string()}, 60'000).code, 0);
   const auto video = *read_file(clip);
-  const json meta = {{"kind", "multicam"}, {"session_id", "s"}, {"duration_ms", 3000}};
+  const json meta = {{"kind", "multicam"}, {"session_id", "s"}, {"duration_ms", 2400}};
   const auto a = send(*ann, meta, video), b = send(*bob, meta, video), d = send(*cat, meta, video);
   auto smaller = [](Client& who) { auto v = body(who.get("/api/multicam"))["videos"]; return v.size() == 1 && v[0]["smaller"].get<bool>(); };
   for (int i = 0; i < 600 && !(smaller(*ann) && smaller(*cat)); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));

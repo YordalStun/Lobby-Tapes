@@ -29,6 +29,9 @@ class Tools {
   // One line per audio track, each with a checksum of the audio exactly as stored.
   std::string audio_checksums(const fs::path& file) const;
   std::vector<std::string> encoders_for(const std::string& codec) const;  // the ones this ffmpeg has, best first
+  // The first one of those that really runs on this machine: without a graphics card the fast ones are there and don't work.
+  // Empty when none does. Tried once, then remembered.
+  std::string working(const std::string& codec) const;
   std::vector<std::string> command(const fs::path& in, const fs::path& out, const MediaInfo& src, const EncodeTarget& t,
                                    const std::string& encoder) const;
   std::string ffmpeg() const { return ffmpeg_.string(); }
@@ -37,6 +40,7 @@ class Tools {
   fs::path ffmpeg_, ffprobe_;
   mutable std::mutex mu_;
   mutable std::string encoders_;  // `ffmpeg -encoders`, asked once
+  mutable std::map<std::string, std::string> working_;
 };
 
 bool write_test_picture(const fs::path& file);  // 24 frames of 720p that are always equally hard to encode
@@ -75,7 +79,7 @@ class Encoder {
  private:
   void loop();
   void encode(const EncodeHost::Job& job, const EncodeTarget& target);
-  std::optional<EncodeHost::Job> next_job(const RunSettings& s, int64_t window_left_ms);
+  std::optional<EncodeHost::Job> next_job(const RunSettings& s, int64_t window_left_ms, std::string* cant);  // cant: a format this server can't make
   int64_t window_left_ms(const RunSettings& s) const;  // 0 = not now
   double speed(const EncodeTarget& t) const;           // seconds of video per second of work; 0 = unknown
   void learn_speed(const EncodeTarget& t, double x);

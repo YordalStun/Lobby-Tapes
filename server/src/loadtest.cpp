@@ -156,9 +156,10 @@ std::vector<LoadFinding> judge_load(const std::vector<LoadSample>& s, int cores)
     out.push_back({"disk", d[0]->speed < 40 ? "The drive is slow" : "The drive isn't what holds it back", std::format("It writes {:.0f} MB a second.{}", d[0]->speed, d[0]->speed < 40 ? " Uploads and encoding wait for it." : ""), d[0]->speed < 40});
 
   // 7. What that means for a night.
-  if (const auto h = pick("hold", "h264"); h.size() >= 6) {
+  if (const auto& h = hold; h.size() >= 6 && h[0]->what.find("thread") == std::string::npos) {
+    const std::string called = h[0]->what == "av1" ? "AV1" : h[0]->what == "hevc" ? "H.265" : "H.264";
     const double x = middle(speeds(h, h.size() - std::max<size_t>(3, h.size() / 4), h.size()));
-    out.push_back({"night", "What it gets done in a night", std::format("At the speed it keeps, {:.1f}x, six quiet hours make about {:.0f} hours of 720p games smaller in H.264.", x, x * 6), false});
+    out.push_back({"night", "What it gets done in a night", std::format("At the speed it keeps, {:.1f}x, six quiet hours make about {:.0f} hours of 720p games smaller in {}.", x, x * 6, called), false});
   }
   return out;
 }
@@ -241,15 +242,15 @@ void LoadTest::rest(double seconds) {
 
 // The real thing: the same encoder and settings as at night, on a picture that's always equally hard.
 void LoadTest::encode(const std::string& phase, const std::string& codec, double seconds, double every) {
-  const auto names = tools_.encoders_for(codec);
+  const std::string enc = tools_.ready() ? tools_.working(codec) : "";
   const fs::path raw = dir_ / "picture.yuv";
   std::error_code ec;
-  if (names.empty() || over() || (!fs::exists(raw, ec) && !write_test_picture(raw))) return;
+  if (enc.empty() || over() || (!fs::exists(raw, ec) && !write_test_picture(raw))) return;
   MediaInfo src;
   src.codec = "rawvideo"; src.width = 1280; src.height = 720; src.fps = 60; src.seconds = 1;
   EncodeTarget t;
   t.codec = codec;
-  auto cmd = tools_.command(raw, "-", src, t, names.front());
+  auto cmd = tools_.command(raw, "-", src, t, enc);
   cmd.insert(std::find(cmd.begin(), cmd.end(), std::string("-i")), {"-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "1280x720", "-r", "60", "-stream_loop", "-1"});
   cmd.erase(std::find(cmd.begin(), cmd.end(), std::string("-movflags")), cmd.end());
   cmd.insert(cmd.end(), {"-f", "null", "-"});
@@ -339,7 +340,9 @@ bool LoadTest::run(std::string* err) {
 
   say_(std::format("2 of 5: working as hard as it can, for {}", span(T * 0.28)));
   const double step = some(0.0008, 0.5, 60);
-  if (tools_.ready() && !tools_.encoders_for("h264").empty()) encode("hold", "h264", T * 0.28, step);
+  std::string with;  // what this machine can make: H.264 needs a graphics card or Windows' own encoder, which Windows Server leaves out
+  if (tools_.ready()) for (const char* c : {"h264", "av1", "hevc"}) if (with.empty() && !tools_.working(c).empty()) with = c;
+  if (!with.empty()) encode("hold", with, T * 0.28, step);
   else for (const double until = now() + T * 0.28; now() < until && !over();) add("hold", every, cores_, burn(cores_, 1, step));
   if (!over()) add("after", every, cores_, burn(cores_, 1, some(0.0005, 0.5, 20)));
 

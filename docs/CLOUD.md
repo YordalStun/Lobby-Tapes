@@ -67,6 +67,16 @@ shows in `D:\cloud\load-test\report.html`:
 - whether it's slower at some times of the day
 - how much it can do all day without being held back, and how many hours of games that is in a night
 
+**Which format?** A rented server has no graphics card. **AV1** works on any, and makes the smallest files, but takes the
+longest. **H.264** is quicker and uses Windows' own encoder, which Windows Server leaves out until you add it (PowerShell as
+administrator, then restart the server):
+
+```
+Install-WindowsFeature Server-Media-Foundation
+```
+
+Do that before the load test, so it can measure both.
+
 ## The panel
 
 On the server, while it runs:

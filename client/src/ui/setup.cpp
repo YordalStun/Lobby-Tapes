@@ -137,7 +137,12 @@ std::wstring first_letter(const std::string& name) {
 
 // ---------------------------------------------------------------- window
 
-SetupWindow::~SetupWindow() { stop_stage(); }
+SetupWindow::~SetupWindow() {
+  // Windows can still send the window something; it must not reach what's gone.
+  if (hwnd_) SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
+  stop_stage();
+  if (hwnd_) DestroyWindow(hwnd_);
+}
 
 double SetupWindow::now() const {
   static const LARGE_INTEGER f = [] { LARGE_INTEGER q; QueryPerformanceFrequency(&q); return q; }();
