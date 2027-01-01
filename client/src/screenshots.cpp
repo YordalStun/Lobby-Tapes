@@ -608,7 +608,7 @@ int run_screenshots(HINSTANCE inst, const fs::path& out) {
     crew.demo_connect(nullptr);
     CrewData lead = before;
     lead.is_admin = false;
-    lead.leads = lead.can_leave = lead.cloud = true;
+    lead.leads = lead.can_leave = lead.can_export = lead.cloud = true;
     hub.set_demo(lead, {});
     lib.show_crew(P::Crew);
     saved += shoot(lib.hwnd(), out / L"c9-crew-leader.png");

@@ -135,6 +135,9 @@ jobs:
       - name: Unit and server tests
         shell: pwsh
         run: |
+          # The encoding tests need the ffmpeg that comes with the server; without it they have nothing to test.
+          $env:PATH = "$PWD\server;$env:PATH"
+          if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) { throw "the server package has no ffmpeg" }
           ./tests/gl_tests.exe
           if ($LASTEXITCODE -ne 0) { throw ("tests failed with exit code {0} (0x{0:X8})" -f $LASTEXITCODE) }
       - name: Server starts and reports its build
