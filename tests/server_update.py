@@ -149,7 +149,7 @@ def by_itself():
     s.start()
     s.until(lambda: s.updated(100001), "the newer version takes over by itself, after the line dropped once")
     check(s.p.poll() is None, "the program that was started is still the same one")
-    check("updated itself to build 100001" in s.log(), "the owner's log says so")
+    s.until(lambda: "updated itself to build 100001" in s.log(), "the owner's log says so")  # written just after the state is saved
     r = s.run("--status")
     check(r.returncode == 0 and json.loads(r.stdout)["build"], "the console still answers")
     release(100002)
