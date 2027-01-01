@@ -12,12 +12,7 @@ constexpr int kNextVersion = 75;
 
 #ifdef _WIN32
 inline constexpr const char* kServerFile = "gl_server.exe";
-#ifdef GL_WIN7
-// No release has this one, so a Windows 7 server never swaps itself for one that can't start there.
-inline constexpr const char* kThisSystem = "win7-x64";
-#else
 inline constexpr const char* kThisSystem = "win64";
-#endif
 #else
 inline constexpr const char* kServerFile = "gl_server";
 inline constexpr const char* kThisSystem = "linux-x64";
