@@ -4,17 +4,17 @@
 
 # Lobby Tapes
 
-**Just play. It catches the big moments.**
+### A light game recorder for you and your crew
 
-A light game recorder for Windows that records by itself, marks your kills and wins,
-and puts your friends' views of the same match next to yours.
+It records your games by itself, marks the big moments, puts your friends' views next to yours,<br>
+and packs old matches away so they don't fill your drive.
 
 [![Download for Windows](https://img.shields.io/badge/Download_for_Windows-b5d63f?style=for-the-badge&logoColor=black)](https://github.com/YordalStun/Lobby-Tapes/releases/latest/download/Lobby-Tapes-Setup.exe)
 [![All releases](https://img.shields.io/badge/All_releases-26331f?style=for-the-badge)](https://github.com/YordalStun/Lobby-Tapes/releases)
 
 V0.2 beta · Windows 10 and 11, 64-bit
 
-[What it does](#what-it-does) · [Your crew](#better-with-your-crew) · [Games](#games-it-understands) · [Get it](#get-it) · [Run a server](#run-your-own-crew-server)
+[What it does](#what-it-does) · [Your crew](#your-crew) · [Archive](#an-archive-that-looks-after-itself) · [Games](#games-it-understands) · [Get it](#get-it) · [Run a server](#run-your-own-crew-server)
 
 </div>
 
@@ -30,38 +30,69 @@ Start a game and Lobby Tapes starts recording. Close it and the match is ready t
 - **Finds the moments.** Kills, deaths, goals and wins in the games it understands. Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> to mark anything else.
 - **Keeps every sound apart.** Game, Discord and your mic each get a track of their own, so you can turn one down later.
 - **Survives a crash.** At worst you lose the last few seconds.
-- **Saves space.** Old matches can be made smaller while you're away, or moved to another drive.
+- **Cleans up after itself.** Old matches are made smaller at night and [archived](#an-archive-that-looks-after-itself).
 
-### Clips without an editor
+## Your crew
+
+**One match, everyone's view.** Play together, and your friends' recordings of that match line up with yours by themselves.
+
+<img src="docs/readme/multicam.webp" alt="Three players' views of one match playing in step">
+
+Watch everyone at once, in step. See who got which kill, and click it to watch it from their side.
+
+### Cut between your friends
+
+<img src="docs/readme/clip-crew.webp" alt="A clip that cuts between three players' views">
+
+Click a friend's view while the clip plays, and it cuts to them. Every part has its own sound mix, and the clip can fetch your friends' full quality before it's saved.
+
+### Always know who's on
+
+<table>
+<tr>
+<td width="50%"><img src="docs/readme/crew.webp" alt="The crew page: who's online, what they're playing and what they shared"></td>
+<td width="50%"><img src="docs/readme/crew-ask.webp" alt="Friends asking each other for clips"></td>
+</tr>
+<tr>
+<td><b>Who's around.</b> See who's online, what they're playing, and what they shared.</td>
+<td><b>Ask for a clip.</b> "The pentakill from last night please!!" They say yes, and it comes to you in full quality.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/readme/invite.webp" alt="Pasting an invite by the fire in the hut"></td>
+<td width="50%"><img src="docs/readme/lan.webp" alt="LAN Mode: who's connected, how fast, and how much fits on the drive"></td>
+</tr>
+<tr>
+<td><b>Join with one line.</b> Paste the invite, pick a name, and you're in.</td>
+<td><b>LAN Mode.</b> At a LAN party, every PC sends its original recordings straight to your server, even during the next game.</td>
+</tr>
+</table>
+
+Your crew lives on [a server of your own](#run-your-own-crew-server), not on ours.
+
+## An archive that looks after itself
+
+<img src="docs/readme/archive.webp" alt="The first setup asks what to do with old recordings: leave them alone, or shrink them at night">
+
+Recordings are big. Lobby Tapes keeps new ones in full quality for two weeks, then makes them smaller at night, while nobody's at the PC.
+
+- **Saves 60 to 80% of the space**, in AV1, H.265, H.264 or H.266. A quick test finds the best one for your PC.
+- **Never while you play.** It only works when the PC is idle and no game is open.
+- **Every sound stays exactly as it was.** Only the picture is made smaller.
+- **Nothing is lost on the way.** The original only goes once the smaller one has been checked and plays on your PC.
+- **Another drive, if you like.** Pick an archive folder and old matches move there by themselves. They stay in your Library as always.
+- **You set the limits.** Choose how much space it may use. When everything is full, the oldest match goes first, and anything you marked **Keep** always stays.
+
+## Clips without an editor
 
 <img src="docs/readme/clip.webp" alt="The clip screen, with a film strip to cut on and a slider for each sound">
 
 Drag the start and the end, mix the sounds, save. One button makes it fit Discord's free 20 MB.
 
-### Instant replay, on a tape deck
+## Instant replay, on a tape deck
 
 <img src="docs/readme/replay.webp" alt="The last 20 seconds playing in a small tape deck on top of a game">
 
 Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>X</kbd> to see the last 20 seconds over your game while the recording goes on. Play them slowly, save them, or hide them with the same keys. You switch it on for each game, and the game has to run borderless or in a window.
-
-## Better with your crew
-
-Invite your friends with one line. When you've played together, everyone's recording of that match lines up by itself.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/readme/multicam.webp" alt="Three players' views of one match playing in step"></td>
-<td width="50%"><img src="docs/readme/clip-crew.webp" alt="A clip that cuts between three players' views"></td>
-</tr>
-<tr>
-<td><b>Multicam.</b> Everyone's view at once, in step.</td>
-<td><b>Crew clips.</b> Click a friend's view and the clip cuts to it.</td>
-</tr>
-</table>
-
-- **See who's around**, and what they're playing.
-- **Ask for a clip.** Your friend says yes, and their full-quality part comes to you.
-- **LAN Mode** for LAN parties: every PC sends its original recordings straight to your server over the local network.
 
 ## Make it yours
 
