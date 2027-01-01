@@ -6,6 +6,7 @@ Plain words, one line each, the biggest first.
 ## Next
 
 - Instant replay opens in more games: also in those that keep the keys to themselves, and in those Windows wrongly takes for full screen. If there's nothing to show, it says so over the game.
+- Small, medium and large in the replay only change the video now. The reels, buttons and words around it stay the same size.
 - When a game starts, "Lobby Tapes is active" shows over it for a few seconds, dressed in your theme. If you see it, the replay can show there too. Switch it off in Settings.
 - Right-click a game in the Library: don't record it any more, move all its footage to the archive, or delete all of it. Games you stopped wait in Settings, Games, where you can have them recorded again.
 - Full screen has its button in the corner of the video now, where it comes up when you move the mouse over it, and at the end of the timeline. A double click on the video does it too. In full screen you can also jump from highlight to highlight (P and N) and choose which sound you hear.

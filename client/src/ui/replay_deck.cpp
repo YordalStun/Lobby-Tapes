@@ -1049,7 +1049,8 @@ struct ReplayDeck::Impl {
     for (const auto& p : wear.opening.pieces) {
       const auto f = themes::flight_at(p, t);
       if (f.seen <= 0.004f) continue;
-      const float w = f.wide * d.at.w, h = w * p.h / p.w;
+      // A shoal has to cover the deck; leaves are as large as they are, like the reels.
+      const float w = f.wide * (wear.opening.across ? d.at.w : std::min(d.at.w, 560 * d.u)), h = w * p.h / p.w;
       rt->SetTransform(D2D1::Matrix3x2F::Rotation(f.turn) * D2D1::Matrix3x2F::Translation(ox + f.x * d.at.w, oy + f.y * d.at.h));
       rt->DrawBitmap(pieces.Get(), D2D1_RECT_F{-w / 2, -h / 2, w / 2, h / 2}, f.seen, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_RECT_F{p.x, p.y, p.x + p.w, p.y + p.h});
     }

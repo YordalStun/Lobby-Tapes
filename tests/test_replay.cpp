@@ -33,6 +33,20 @@ TEST("replay: the deck fits every screen, in every size, wherever it's put") {
     }
 }
 
+TEST("replay: only the video gets larger, what's around it stays as it is") {
+  for (auto [w, h] : {std::pair{1280, 720}, {1366, 768}, {1920, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}, {1080, 1920}}) {
+    const Box area{0, 0, (float)w, (float)h};
+    const auto s = replay::lay_out(area, 16 / 9.f, 0, 1, 0), m = replay::lay_out(area, 16 / 9.f, 1, 1, 0), l = replay::lay_out(area, 16 / 9.f, 2, 1, 0);
+    CHECK(s.video.w < m.video.w && m.video.w < l.video.w);
+    for (auto& d : {m, l}) {
+      CHECK(d.u == s.u && d.small == s.small && d.reel_l.w == s.reel_l.w && d.reel_r.h == s.reel_r.h && d.close.w == s.close.w && d.line.h == s.line.h);
+      CHECK(std::fabs(d.strip.h - s.strip.h) < 1.1f && d.video.y == s.video.y);
+      CHECK(std::fabs((d.at.w - d.close.right()) - (s.at.w - s.close.right())) < 0.1f);  // the button you press stays under the mouse
+      CHECK(std::fabs(d.at.x + d.sizes[2].x - s.at.x - s.sizes[2].x) < 1.1f);
+    }
+  }
+}
+
 TEST("replay: it stays where you put it, also on another screen") {
   const Box a{0, 0, 2560, 1440}, b{0, 0, 1920, 1080};
   const auto d = replay::lay_out(a, 16 / 9.f, 1, 1, 0.2f);

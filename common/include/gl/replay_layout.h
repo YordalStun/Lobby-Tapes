@@ -44,11 +44,13 @@ inline Deck lay_out(const Box& area, float aspect, int size, float px, float py)
   float vh = area.h * std::array{0.24f, 0.36f, 0.56f}[(size_t)size];
   float vw = vh * aspect;
   if (const float most = area.w * std::array{0.30f, 0.43f, 0.66f}[(size_t)size]; vw > most) vw = most, vh = vw / aspect;
-  // Type grows with the deck, but always stays large enough to read on this screen.
-  const float least = 0.88f * std::max(1.f, std::min(area.w, area.h) / 1250);
-  d.u = std::max(vw / 460, least);
-  d.small = vw < 400 * d.u;
-  float shell = std::max(vw, 262 * d.u);                          // the video stands in the middle of a wider shell if it has to
+  // Small, medium or large is only the video. What's around it, reels, buttons and words, is always the same size on a
+  // screen: as large as it takes to read it there.
+  d.u = std::max(std::min(area.w, area.h) / 1080, 0.88f);
+  d.small = area.w < 560 * d.u || area.h < 400 * d.u;
+  const float least = (d.small ? 262 : 400) * d.u;                // what the reels and the line need
+  if (vw < least && least / aspect <= area.h * 0.36f) vw = least, vh = vw / aspect;
+  float shell = std::max(vw, least);                              // the video stands in the middle of a wider shell if it has to
   const float u = d.u, pad = 9 * u, top = 34 * u, under = (d.small ? 50 : 78) * u;
   if (const float room = area.w - 2 * edge - 2 * pad; shell > room) shell = room;  // a tiny window
   if (vw > shell) vw = shell, vh = vw / aspect;

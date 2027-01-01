@@ -54,7 +54,7 @@ The deck takes the theme's colours. What flies across it as it opens are pieces 
 | `across` | `true`: from the left. Otherwise from below |
 | `pieces` | Each: `at` (`[x, y, wide, high]` in the picture), `time` (`[after, takes]` in seconds), `stays` (it lies there as long as the replay is open) and `way` |
 
-A `way` is a list of moments `[t, x, y, wide, turn, seen]`: `t` from 0 to 1, the middle of the piece in parts of the deck (`0, 0` its left upper corner, `1, 1` its right lower one), how wide it is in deck widths, degrees, and how visible from 0 to 1.
+A `way` is a list of moments `[t, x, y, wide, turn, seen]`: `t` from 0 to 1, the middle of the piece in parts of the deck (`0, 0` its left upper corner, `1, 1` its right lower one), how wide it is in deck widths (of the medium deck for pieces like leaves: they stay the same size when the player makes the video larger; only with `across` they grow along, to cover it), degrees, and how visible from 0 to 1.
 
 "Lobby Tapes is active", the note over a game that starts, is dressed with the same things: `library.jpg` drifts by behind the words and the same pieces fly across it. A theme needs nothing extra for it.
 
