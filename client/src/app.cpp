@@ -1293,11 +1293,12 @@ void App::import_setup() {
   wchar_t file[MAX_PATH] = {};
   OPENFILENAMEW of{sizeof(of)};
   of.hwndOwner = library_.hwnd();
-  of.lpstrFilter = L"Lobby Tapes setup file (*.gl-cert)\0*.gl-cert\0All files\0*.*\0";
+  of.lpstrFilter = L"From your other PC, or a setup file\0*.tapekey;*.gl-cert\0All files\0*.*\0";
   of.lpstrFile = file;
   of.nMaxFile = MAX_PATH;
   of.Flags = OFN_FILEMUSTEXIST;
   if (!GetOpenFileNameW(&of)) return;
+  if (const auto text = read_file(of.lpstrFile); text && text->size() < 65536 && crew_.open_key(*text)) return;
   std::string err;
   if (!import_setup_file(file, &err)) {
     MessageBoxW(nullptr, widen(err).c_str(), L"Lobby Tapes", MB_OK | MB_ICONWARNING);

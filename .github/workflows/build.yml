@@ -483,6 +483,19 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\server-test.log" -ErrorAction SilentlyContinue
           Get-ChildItem "$d\logs" -Filter *.log | Get-Content -Tail 40 -ErrorAction SilentlyContinue
           Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          # A server for everyone: its own line, which has no code.
+          $c = "$env:RUNNER_TEMP\gls3"
+          $line = (./server/gl_server.exe --data $c --port 31862 --open-to-everyone --address localhost:31862 | Select-Object -Last 1).Trim()
+          $cloud = Start-Process ./server/gl_server.exe -ArgumentList "--data",$c,"--port","31862" -PassThru -NoNewWindow
+          Start-Sleep -Seconds 3
+          Remove-Item "$env:LOCALAPPDATA\LobbyTapes\server" -Recurse -Force -ErrorAction SilentlyContinue
+          $e = Start-Process ./client/LobbyTapes.exe -ArgumentList "--server-test",$line -Wait -PassThru -NoNewWindow
+          Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\server-test.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$c\logs" -Filter *.log | Get-Content -Tail 40 -ErrorAction SilentlyContinue
+          $key = Get-Content "$c\media.key" -Raw
+          Stop-Process -Id $cloud.Id -ErrorAction SilentlyContinue
+          if ($e.ExitCode -ne 0) { throw "cloud test failed with exit code $($e.ExitCode)" }
+          if (-not $key.StartsWith("machine:")) { throw "the key for videos isn't locked to this machine" }
           if ($p.ExitCode -ne 0) { throw "server test failed with exit code $($p.ExitCode)" }
           if ($f.ExitCode -ne 0) { throw "setup file test failed with exit code $($f.ExitCode)" }
 

@@ -38,6 +38,11 @@ Everything else is in the app from then on, under **Crew › Admin**. Only you s
 A friend on the same home network as the server can use its local address. Friends elsewhere can't,
 and the Overview page warns you while the address is a local one.
 
+**Another PC of your own:** under **Crew › You**, press **Save a file for other PCs**, and open that file on the other PC
+with **I have a file from my other PC**. It asks for your password and works for a year, on as many PCs as you have.
+
+A server where anyone with the app can start a crew is something else: see `docs/CLOUD.md`.
+
 ## When strangers knock
 
 An open port gets found. An address nobody has signed in from is blocked when it connects more than 60 times a minute:
@@ -60,6 +65,9 @@ server can't tell them apart, and only the wrong tries count.
 | Encoding | Quiet hours in which shared games are made smaller, format, size, a speed test |
 | Speed & address | The public address and speed limits |
 | Log | Who changed what |
+
+**Encrypt videos on the drive** (Storage) is off until you switch it on, and counts for what's shared from then on. On
+Windows those videos can then only be opened on that machine: if it breaks, they're gone, also what LAN Mode keeps.
 
 It starts with 5 places, 55 GB for shared videos (10 GB of that for full-quality clips), 9 GB a week
 for each friend, and videos kept for 7 days. All of it can be changed.
@@ -165,6 +173,7 @@ gl_server --invite                the line to send friends
 gl_server --address HOST[:PORT]   the address friends connect to
 gl_server --test-encoder          how fast this machine makes videos smaller
 gl_server --list-users
+gl_server --new-media-key         go on without encrypted videos that can't be opened any more
 gl_server --status
 gl_server --port 8443             use another port
 gl_server --help                  everything

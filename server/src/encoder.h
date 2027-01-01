@@ -41,9 +41,10 @@ class Tools {
 
 // What the encoder needs from the server around it.
 struct EncodeHost {
-  struct Job { std::string id, name; fs::path file; int64_t bytes = 0; double seconds = 0; };
+  struct Job { std::string id, name; fs::path file; int64_t bytes = 0; double seconds = 0; EncodeTarget target; };
   std::function<RunSettings()> settings;
   std::function<std::vector<Job>()> waiting;                    // shared games not looked at yet, oldest first
+  std::function<std::optional<fs::path>(const Job&, const fs::path& work)> open;  // a copy ffmpeg can read, if the file is locked; empty path: it can as it is
   std::function<std::string()> hold;                            // "" or why to stand aside ("a friend is sending a video")
   std::function<bool(const std::string& id, const fs::path& made, int64_t bytes, const std::string& note)> replace;  // false: in use, try again
   std::function<bool(const std::string& id)> still_there;

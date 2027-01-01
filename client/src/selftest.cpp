@@ -894,7 +894,79 @@ bool wait_for(const std::function<bool()>& f, int seconds) {
 }
 }  // namespace
 
+// A server for everyone: its line has no code. Start a crew, look after it, leave it.
+static int run_cloud_test(const Invite& cloud) {
+  Report rep;
+  rep.out.open(paths::logs() / L"server-test.log", std::ios::trunc);
+  rep.line("Lobby Tapes cloud test, " + version_full());
+  if (load_server_state().configured) {
+    rep.check(false, "this PC is already in a crew, and the test would replace that. Run it on another PC");
+    return 1;
+  }
+  std::string err, reason;
+  auto reply_ok = [](const ServerApi::Reply& r) { return r.status >= 200 && r.status < 300; };
+  JoinInfo info;
+  Invite wrong = cloud;
+  wrong.tag[0] = wrong.tag[0] == 'A' ? 'B' : 'A';
+  rep.check(!JoinDoor(wrong).lookup(&info, &err), "a server that isn't the one built in is refused: " + err);
+  err.clear();
+  rep.check(JoinDoor(cloud).lookup(&info, &err) && info.kind == "cloud" && info.open && info.places > 0 && info.space_gb > 0, "the cloud says what a crew gets" + why(err));
+  err.clear();
+  rep.check(!JoinDoor(cloud).join({"", "", "", "Cloud crew"}, &reason, &err) && reason == "bad_name", "a crew needs somebody: " + err);
+  err.clear();
+  bool ok = JoinDoor(cloud).join({"", "Kim", "", "Cloud crew"}, &reason, &err);
+  rep.check(ok, "starts a crew with nothing but a name" + why(err));
+  if (!ok) return 1;
+  CrewData crew = fetch_crew();
+  rep.check(crew.ok && crew.leads && crew.can_leave && crew.cloud && !crew.is_admin && crew.group == "Cloud crew", "leads it, without the Admin pages" + why(crew.error));
+  const auto inv = parse_invite(crew.invite, &err);
+  rep.check(inv && inv->tag == cloud.tag && JoinDoor(*inv).lookup(&info, &err) && info.kind == "crew" && info.crew == "Cloud crew", "the invite for friends works" + why(err));
+  ServerApi api;
+  rep.check(api.open(&err) && reply_ok(api.call("POST", "/api/crew/invite", "{}")), "makes a new invite" + why(err));
+  rep.check(inv && !JoinDoor(*inv).lookup(&info, &err), "and the old one stops: " + err);
+
+  // What's sent comes back exactly, though it's locked on the server's drive.
+  std::string data(1'500'000, '\0');
+  for (size_t i = 0; i < data.size(); ++i) data[i] = (char)(i * 131 + 7);
+  auto up = api.call("POST", "/api/uploads", nlohmann::json{{"kind", "clip"}, {"bytes", (int64_t)data.size()}, {"session_id", "cloudtest"}}.dump());
+  const std::string id = jstr(parse_object(up.body), "id");
+  rep.check(reply_ok(up) && reply_ok(api.call("PUT", "/api/uploads/" + id + "?offset=0", data, "application/octet-stream")), "sends a clip");
+  const fs::path back = fs::temp_directory_path() / L"LobbyTapesCloudTest.bin";
+  std::error_code ec;
+  fs::remove(back, ec);
+  err.clear();
+  rep.check(api.download("/api/uploads/" + id + "/media", (int64_t)data.size(), back, [] { return false; }, [](uint64_t, uint64_t) {}, &err) && read_file(back) == data, "and gets it back exactly" + why(err));
+  fs::remove(back, ec);
+  {
+    // Another PC of Kim's. Here this PC is both.
+    auto line = api.call("POST", "/api/new-pc", "{}");
+    const auto dev = parse_invite(jstr(parse_object(line.body), "line"), &err);
+    err.clear();
+    rep.check(dev && JoinDoor(*dev).join({}, &reason, &err), "a new PC is in with its line alone" + why(err));
+    // And one with the file Kim took along.
+    rep.check(api.open(&err), "goes on there" + why(err));
+    const auto file = parse_invite(jstr(parse_object(api.call("POST", "/api/export", R"({"pin":"four-2-go"})").body), "line"), &err);
+    rep.check(file && JoinDoor(*file).lookup(&info, &err) && info.kind == "device" && info.pin && info.only_cert, "a file for other PCs asks for its PIN" + why(err));
+    JoinForm with;
+    with.password = "not-it-at-all";
+    rep.check(file && !JoinDoor(*file).join(with, &reason, &err) && reason == "wrong_password", "a wrong PIN is refused: " + err);
+    with.password = "four-2-go";
+    err.clear();
+    rep.check(file && JoinDoor(*file).join(with, &reason, &err), "and the right one lets this PC in" + why(err));
+    crew = fetch_crew();
+    rep.check(crew.ok && crew.members.size() == 1 && crew.pcs.size() == 3 && crew.name == "Kim", "as the same person" + why(crew.error));
+    rep.check(api.open(&err), "goes on as the new PC" + why(err));
+  }
+  rep.check(reply_ok(api.call("POST", "/api/leave", "{}")), "leaves for good");
+  rep.check(!fetch_crew().ok, "and is out");
+  leave_server();
+  rep.check(!load_server_state().configured, "this PC has forgotten the server");
+  rep.line(rep.failed ? "FAILED" : "All good");
+  return rep.failed ? 1 : 0;
+}
+
 int run_server_test(const std::string& setup_line) {
+  if (const auto cloud = parse_cloud(setup_line)) return run_cloud_test(*cloud);
   Report rep;
   rep.out.open(paths::logs() / L"server-test.log", std::ios::trunc);
   rep.line("Lobby Tapes server test, " + version_full());

@@ -74,6 +74,11 @@ static void usage() {
       "  gl_server --revoke FINGERPRINT\n"
       "  gl_server --test-encoder            how fast this machine makes videos smaller\n"
       "  gl_server --list-users | --status | --version\n\n"
+      "A server for everyone, where anyone with the app can start a crew:\n"
+      "  gl_server --open-to-everyone --address HOST:PORT --port PORT\n"
+      "                                      set it up; then start it with the same --port and --data\n"
+      "  gl_server --panel                   the link to its panel, for a browser on this machine\n"
+      "  gl_server --new-media-key           start without the videos that can't be opened any more\n\n"
       "With setup files instead of invites:\n"
       "  gl_server --init --host friends.example.net [--host 203.0.113.7] [--port 8443]\n"
       "  gl_server --create-group NAME\n"
@@ -119,6 +124,8 @@ static int run(const std::vector<std::string>& a) {
   o.bind = val("--bind", "::");  // IPv6 and IPv4 (falls back to IPv4 only)
   o.build = std::stoi(val("--worker", "0"));
   if (o.build || this_build().build > 0) o.program_home = Versions::home_for(o.data_dir);
+  o.panel_port = std::stoi(val("--panel-port", "0"));
+  o.new_media_key = has("--new-media-key");
   std::string err;
   auto failed = [&] { std::fprintf(stderr, "%s\n", err.c_str()); return 1; };
 
@@ -153,6 +160,19 @@ static int run(const std::vector<std::string>& a) {
     auto line = srv.setup_line(&err);
     if (!line) return failed();
     std::printf("%s\n", line->c_str());
+    return 0;
+  }
+  if (has("--open-to-everyone")) {
+    nlohmann::json s = {{"cloud", true}, {"open_crews", true}};
+    if (const auto a = val("--address"); !a.empty()) s["public_address"] = a;
+    if (!srv.change_settings(s, &err)) return failed();
+    std::printf("Anyone with the app can start a crew on this server. If it was running already, start it again.\n\nWhat the app needs to find it:\n  %s\n", srv.cloud_line().c_str());
+    return 0;
+  }
+  if (has("--panel")) {
+    const auto link = srv.panel_link();
+    if (link.empty()) { std::fprintf(stderr, "There's no panel yet: run --open-to-everyone, then start the server.\n"); return 1; }
+    std::printf("Open this in a browser on this machine, while the server runs. Keep the link to yourself:\n%s\n", link.c_str());
     return 0;
   }
   if (has("--address")) {
@@ -218,6 +238,7 @@ static int run(const std::vector<std::string>& a) {
     std::printf("%s\n", r.dump(2).c_str());
     return r.contains("error") ? 1 : 0;
   }
+  if (has("--list-users") && srv.settings().cloud) { std::printf("This is a server for everyone: who uses it isn't shown. Its panel has the crews and their room (--panel).\n"); return 0; }
   if (has("--list-users")) { std::printf("%s\n", srv.list_users().dump(2).c_str()); return 0; }
   if (has("--status")) { std::printf("%s\n", srv.status().dump(2).c_str()); return 0; }
 
@@ -225,7 +246,9 @@ static int run(const std::vector<std::string>& a) {
   std::signal(SIGTERM, on_signal);
   if (!srv.start(&err)) return failed();
   std::printf("Lobby Tapes server %s on port %d. Press Ctrl+C to stop.\n", version_full().c_str(), srv.port());
-  if (!srv.has_owner()) {
+  if (srv.settings().cloud) {
+    if (on_screen()) std::printf("\nIts panel, for a browser on this machine only:\n\n  %s\n\n", srv.panel_link().c_str());
+  } else if (!srv.has_owner()) {
     // The line lets whoever has it take over the server, so it is shown on a
     // screen only, never where a service would write it to a log.
     if (on_screen()) {
@@ -305,10 +328,10 @@ static int run_other(const fs::path& exe, std::vector<std::string> args, const s
 
 // Everything but these starts the server.
 static bool is_command(const std::vector<std::string>& a) {
-  static const std::vector<std::string> kServing = {"--data", "--port", "--bind", "--host"};
+  static const std::vector<std::string> kServing = {"--data", "--port", "--bind", "--host", "--panel-port"};
   for (size_t i = 0; i < a.size(); ++i) {
     if (std::find(kServing.begin(), kServing.end(), a[i]) != kServing.end()) ++i;
-    else return true;
+    else if (a[i] != "--new-media-key") return true;
   }
   return false;
 }

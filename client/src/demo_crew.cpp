@@ -219,7 +219,7 @@ std::map<std::string, json> demo_admin() {
                      {"folder", "D:\\Lobby Tapes"}, {"addresses", json::array({"192.168.1.20"})}, {"games", 38}, {"bytes", 263 * kGB}, {"people", here},
                      {"transfers", json::array({{{"who", "Ana \U0001F525"}, {"what", "a full-quality game"}, {"sending", true}, {"done_bytes", 2 * kGB + 400 * kMB}, {"bytes", 5 * kGB + 700 * kMB}, {"bytes_per_s", 104 * kMB}}})}};
 
-  const json settings = {{"public_address", "friends.example.net"}, {"address", "friends.example.net"}, {"media_cap_gb", 55.0}, {"full_reserve_gb", 10.0}, {"member_cap_gb", 9.0},
+  const json settings = {{"public_address", "friends.example.net"}, {"address", "friends.example.net"}, {"media_cap_gb", 55.0}, {"lock_videos", false}, {"full_reserve_gb", 10.0}, {"member_cap_gb", 9.0},
                          {"retention_days", 7}, {"max_members", 5}, {"in_mbps", 0.0}, {"out_mbps", 20.0}, {"encode_on", true}, {"encode_start", "01:00"}, {"encode_end", "07:00"},
                          {"encode_wait_games", true}, {"encode_codec", "h264"}, {"encode_height", 720}, {"encode_fps", 30}, {"encode_quality", "balanced"}, {"encode_kbps", 0}, {"utc_offset_min", 60}};
   p["/admin/settings"] = settings;

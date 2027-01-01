@@ -82,6 +82,31 @@ void CrewView::arrival_cards() {
   }
 }
 
+void CrewView::leader_menu(const CrewMember& m) {
+  const std::wstring name = widen(m.name);
+  const std::string at = "/api/crew/members/" + m.username + "/";
+  POINT pt;
+  GetCursorPos(&pt);
+  HMENU h = CreatePopupMenu();
+  AppendMenuW(h, MF_STRING, 1, L"Connect a new PC of theirs");
+  if (!hub_->data().cloud) AppendMenuW(h, MF_STRING, 2, L"Give them a one-time password\u2026");
+  AppendMenuW(h, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(h, MF_STRING, 3, L"Remove from the crew\u2026");
+  const int got = TrackPopupMenu(h, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
+  DestroyMenu(h);
+  if (got == 1)
+    tell(at + "new-pc", json::object(), L"", [this, name](const json& b) {
+      show_secret(L"A new PC for " + name, L"They paste this line in Lobby Tapes \u203a Crew on that PC. It works once, for 24 hours. Send it only to them: whoever pastes it is them.", widen(jstr(b, "line")));
+    });
+  else if (got == 2 && sure(L"Give " + name + L" a one-time password?\n\nTheir old password stops working and they\u2019re signed out everywhere. They choose a new one when they sign in."))
+    tell(at + "password", json::object(), L"", [this, name](const json& b) {
+      show_secret(L"One-time password for " + name, L"Tell it to them yourself. They sign in with it once and then choose their own. It isn\u2019t shown again.", widen(jstr(b, "temp_password")));
+    });
+  else if (got == 3 && sure(L"Remove " + name + L" from the crew?\n\nTheir account and the videos they shared are deleted from the server. Their own recordings stay on their PC.\n\n"
+                            L"If they shouldn\u2019t come back, make a new invite too."))
+    tell(at + "remove", json::object(), name + L" was removed");
+}
+
 void CrewView::paint_crew() {
   const auto& d = hub_->data();
   const auto online = (size_t)std::count_if(d.members.begin(), d.members.end(), [](auto& m) { return m.state != "offline"; });
@@ -95,9 +120,13 @@ void CrewView::paint_crew() {
   if (!d.invite.empty()) {
     const bool alone = d.members.size() < 2;
     D2D1_RECT_F r = card(x_, y_, w_, 74, kCyan);
-    cv_.text(alone ? L"Invite your friends" : L"Invite a friend", {r.left + 20, r.top + 12, r.right - 140, r.top + 36}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    cv_.text(widen(d.invite), {r.left + 20, r.top + 38, r.right - 150, r.top + 60}, 12.5f, kMuted);
-    button(r.right - 18, r.top + 22, L"Copy invite", alone ? Look::Main : Look::Plain, [this, t = widen(d.invite)] { copy(t, L"Invite copied. Send it to your friend, it works until you make a new one."); }, true);
+    cv_.text(alone ? L"Invite your friends" : L"Invite a friend", {r.left + 20, r.top + 12, r.right - 220, r.top + 36}, 15, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    cv_.text(widen(d.invite), {r.left + 20, r.top + 38, r.right - 230, r.top + 60}, 12.5f, kMuted);
+    const float cb = button(r.right - 18, r.top + 22, L"Copy invite", alone ? Look::Main : Look::Plain, [this, t = widen(d.invite)] { copy(t, L"Invite copied. Send it to your friend, it works until you make a new one."); }, true);
+    if (d.leads) button(r.right - 18 - cb - 8, r.top + 22, L"New\u2026", Look::Plain, [this] {
+      if (sure(L"Make a new invite?\n\nThe old line stops working for anyone who hasn\u2019t joined yet. People already in the crew stay in.", false))
+        tell("/api/crew/invite", json::object(), L"New invite made. The old one no longer works.");
+    }, true);
     y_ = r.bottom;
   }
 
@@ -129,6 +158,13 @@ void CrewView::paint_crew() {
       cv_.stroke(b, 0xFFFFFF, hover(b) ? 0.22f : 0.1f, 11);
       cv_.text(L"Ask", b, 12.5f, kText, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
       act(b, [this, who = m->username] { ask_about(who); });
+      if (d.leads) {
+        D2D1_RECT_F more{r.right - 54, r.top + 44, r.right - 12, r.top + 66};
+        cv_.fill(more, hover(more) ? kPanel2 : kNight, 1, 11);
+        cv_.stroke(more, 0xFFFFFF, hover(more) ? 0.22f : 0.1f, 11);
+        cv_.text(L"\u2022\u2022\u2022", more, 11, kText, 1, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+        act(more, [this, one = *m] { leader_menu(one); });
+      }
     }
     ++i;
   }
@@ -525,9 +561,31 @@ void CrewView::paint_transfers() {
 
 // ---------------------------------------------------------------- You
 
+// Asks where to put it first: a file that was made and then not kept would only have ended the one before.
+void CrewView::save_key(const std::string& pin) {
+  wchar_t path[MAX_PATH] = L"Lobby Tapes - my other PC.tapekey";
+  OPENFILENAMEW of{sizeof of};
+  of.hwndOwner = hwnd_;
+  of.lpstrFilter = L"Lobby Tapes key (*.tapekey)\0*.tapekey\0";
+  of.lpstrDefExt = L"tapekey";
+  of.lpstrFile = path;
+  of.nMaxFile = MAX_PATH;
+  of.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+  if (!GetSaveFileNameW(&of)) return;
+  hub_->call("POST", "/api/export", json{{"pin", pin}}, [this, file = fs::path(path)](const CrewHub::Answer& a) {
+    if (!a.ok) return toast(L"Couldn\u2019t make the file: " + widen(a.error));
+    std::string err;
+    const json key = {{"type", "lobbytapes-key"}, {"schema", 1}, {"line", jstr(a.body, "line")}};
+    if (!atomic_write(file, key.dump(2), &err)) return toast(L"Couldn\u2019t save it there: " + widen(err));
+    exporting_ = false;
+    drop_boxes();
+    toast(L"Saved. On the other PC: Crew, \u201cI have a file from my other PC\u201d.");
+  });
+}
+
 void CrewView::paint_you() {
   const auto& d = hub_->data();
-  title(L"You", L"Signed in to " + widen(d.group) + L" as " + widen(d.me) + (d.is_admin ? L" \u00b7 owner" : L""));
+  title(L"You", d.cloud ? L"In " + widen(d.group) + L". The server knows this PC by its certificate." : L"Signed in to " + widen(d.group) + L" as " + widen(d.me) + (d.is_admin ? L" \u00b7 owner" : L""));
   const float in = 22;
   {
     D2D1_RECT_F r = card(x_, y_, w_, 118);
@@ -553,6 +611,7 @@ void CrewView::paint_you() {
     if (on_share_games) on_share_games(on);
   });
 
+  if (!d.cloud) {
   section(L"Password");
   {
     const float gap = 16, w = (w_ - 2 * in - 2 * gap) / 3;
@@ -585,6 +644,7 @@ void CrewView::paint_you() {
     }), true);
     y_ = r.bottom;
   }
+  }
 
   section(L"Your PCs");
   for (auto& p : d.pcs) {
@@ -594,19 +654,46 @@ void CrewView::paint_you() {
              DWRITE_TEXT_ALIGNMENT_TRAILING);
     y_ += 58;
   }
+  if (d.cloud) {
+    note(L"There\u2019s no password that could let you back in. Save a file for your other PCs and keep it somewhere safe, also in case this PC breaks.", kMuted, 13.5f);
+    y_ += 8;
+  }
   y_ += 4;
-  button(x_, y_, L"Add another PC", Look::Plain, [this] {
+  const float aw = button(x_, y_, L"Add another PC", Look::Plain, [this] {
     hub_->call("POST", "/api/new-pc", json::object(), [this](const CrewHub::Answer& a) {
       if (!a.ok) return toast(L"Couldn\u2019t make a line: " + widen(a.error));
-      show_secret(L"Add another PC of yours", L"On that PC, open Lobby Tapes \u203a Crew and paste this line. It asks for your password. The line works once, for 24 hours. Keep it to yourself.",
+      show_secret(L"Add another PC of yours", L"On that PC, open Lobby Tapes \u203a Crew and paste this line. " + std::wstring(hub_->data().cloud ? L"Whoever pastes it is you" : L"It asks for your password") + L". The line works once, for 24 hours. Keep it to yourself.",
                   widen(jstr(a.body, "line")));
       hub_->refresh();
     });
   });
-  y_ += 30;
+  if (d.can_export) button(x_ + aw + 10, y_, L"Save a file for other PCs\u2026", d.cloud ? Look::Main : Look::Plain, [this] {
+    if (!hub_->data().cloud) return save_key("");
+    exporting_ = !exporting_;
+    form_error_.clear();
+    redraw();
+    UpdateWindow(hwnd_);
+    if (exporting_) focus("pin");
+  });
+  y_ += 38;
+  if (exporting_ && d.cloud) {
+    D2D1_RECT_F r = card(x_, y_ + 8, w_, 104, kCyan);
+    cv_.text(L"Choose a PIN. The file only opens with it, and five wrong tries end it. A new file ends the one you saved before.", {r.left + in, r.top + 12, r.right - in, r.top + 34}, 13.5f, kText);
+    box("pin", {r.left + in, r.top + 46, r.left + in + 220, r.top + 84}, L"At least 6 characters", true);
+    box("pin2", {r.left + in + 232, r.top + 46, r.left + in + 452, r.top + 84}, L"The same again", true);
+    Click go = [this] {
+      const std::string pin = narrow(typed("pin"));
+      if (pin.size() < 6) return toast(L"Use at least 6 characters.");
+      if (narrow(typed("pin2")) != pin) return toast(L"The two PINs aren\u2019t the same.");
+      save_key(pin);
+    };
+    button(r.left + in + 464, r.top + 50, L"Save\u2026", Look::Main, go);
+    enter_ = go;
+    y_ = r.bottom + 10;
+  }
 
   section(L"This PC");
-  const float bw = button(x_, y_, L"Sign out", Look::Plain, [this] {
+  const float bw = d.cloud ? -10.f : button(x_, y_, L"Sign out", Look::Plain, [this] {
     if (!sure(L"Sign out of the crew on this PC? You can sign in again with your password.", false)) return;
     ServerApi api;
     if (api.open(nullptr)) api.forget_credentials();
@@ -623,6 +710,28 @@ void CrewView::paint_you() {
     hub_->refresh();
   });
   y_ += 40;
+
+  if (!d.can_leave) return;
+  section(L"Leave for good");
+  note(L"Deletes your account and every video you shared from the server. Your own recordings stay on this PC.", kMuted, 13.5f);
+  y_ += 8;
+  const bool ask = !d.cloud;
+  if (ask) box("leave", {x_, y_, x_ + 260, y_ + 38}, L"Your password", true);
+  button(ask ? x_ + 272 : x_, y_ + 4, L"Leave and delete\u2026", Look::Danger, [this, ask] {
+    const std::string pw = ask ? narrow(typed("leave")) : std::string();
+    if (ask && pw.empty()) return toast(L"Type your password first.");
+    if (!sure(L"Leave the crew and delete your account?\n\nYour name and the videos you shared are gone from the server at once. This can\u2019t be undone.")) return;
+    hub_->call("POST", "/api/leave", json{{"password", pw}}, [this](const CrewHub::Answer& a) {
+      if (!a.ok) return toast(L"That didn\u2019t work: " + widen(a.error));
+      leave_server();
+      if (on_account) on_account();
+      page_ = Page::Crew;
+      drop_boxes();
+      toast(L"You\u2019re out, and everything you shared is deleted.");
+      hub_->refresh();
+    });
+  });
+  y_ += 52;
 }
 
 }  // namespace gl::ui

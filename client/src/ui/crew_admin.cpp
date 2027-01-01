@@ -494,6 +494,9 @@ void CrewView::paint_storage() {
   const auto people = jint(s, "max_members");
   row_stepper(L"Places in the crew", L"How many people can join", std::to_wstring(people), [this, people](int d) { set("max_members", std::clamp<int64_t>(people + d, 1, 50)); });
 
+  if (s.contains("lock_videos"))
+    row_toggle(L"Encrypt videos on the drive", L"For what\u2019s shared from now on. Only this server can open them: if the machine breaks, they\u2019re gone, also what LAN Mode keeps.", jbool(s, "lock_videos"), [this](bool on) { set("lock_videos", on); });
+
   const auto& files = jlist(j, "files");
   section(files.empty() ? L"On the server" : std::format(L"On the server ({})", files.size()));
   if (files.empty()) empty_note(L"Nothing has been shared yet.");

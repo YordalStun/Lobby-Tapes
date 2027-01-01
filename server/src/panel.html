@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lobby Tapes Cloud</title>
+<style>
+:root{--night:#0d0b1c;--panel:#15122b;--panel2:#1c1836;--line:#2b2649;--text:#eceaf6;--muted:#a5a0c0;--cyan:#22d3ee;--gold:#f59e0b;--red:#f87171;--green:#4ade80;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--night);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.app{display:grid;grid-template-columns:212px minmax(0,1fr);min-height:100vh}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:22px 12px;position:sticky;top:0;height:100vh}
+nav h1{font-size:17px;margin:0 12px 2px}nav p{margin:0 12px 20px;color:var(--muted);font-size:13px}
+nav button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--muted);padding:9px 12px;border-radius:8px;font:inherit;cursor:pointer}
+nav button:hover{color:var(--text);background:var(--panel2)}nav button[aria-current=page]{background:var(--panel2);color:var(--text);font-weight:600}
+main{padding:30px 36px 80px;max-width:1120px;width:100%}
+h2{font-size:25px;margin:0 0 4px;letter-spacing:-.01em}h3{font-size:16px;margin:30px 0 10px}.sub{color:var(--muted);margin:0 0 22px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.big{font-size:30px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.big small{font-size:16px;color:var(--muted);font-weight:400;letter-spacing:0}
+.bar{height:10px;border-radius:5px;background:var(--panel2);overflow:hidden;position:relative}.bar i{display:block;height:100%;background:var(--cyan);border-radius:5px;min-width:0}.bar i.hot{background:var(--gold)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px;margin:22px 0 0;padding:18px 0 0;border-top:1px solid var(--line)}
+.facts dt{color:var(--muted);font-size:13px}.facts dd{margin:0;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.rows{background:var(--panel);border:1px solid var(--line);border-radius:12px}.row{display:flex;gap:20px;align-items:center;justify-content:space-between;padding:14px 20px;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+.row b{display:block;font-weight:600}.row span.why{color:var(--muted);font-size:13.5px;display:block;max-width:60ch}.ctl{display:flex;gap:8px;align-items:center;flex:none}
+input,select{background:var(--night);color:var(--text);border:1px solid #47406e;border-radius:8px;padding:8px 10px;font:inherit}input[type=number]{width:98px;text-align:right}input.long{width:290px}
+button.b{background:var(--panel2);color:var(--text);border:1px solid #47406e;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer;white-space:nowrap}button.b:hover{border-color:var(--muted)}
+button.main{background:var(--cyan);border-color:var(--cyan);color:#06222a;font-weight:600}button.bad{color:var(--red);border-color:#7c3a4a}
+button:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.sw{appearance:none;width:44px;height:25px;border-radius:13px;padding:0;background:#3a3460;position:relative;cursor:pointer;border:0;transition:background .15s}.sw:after{content:"";position:absolute;width:19px;height:19px;border-radius:50%;background:#fff;left:3px;top:3px;transition:left .15s}.sw:checked{background:var(--cyan)}.sw:checked:after{left:22px}
+table{width:100%;border-collapse:collapse}th{font-weight:400;color:var(--muted);font-size:13px;text-align:left;padding:10px 20px}td{padding:12px 20px;border-top:1px solid var(--line);vertical-align:middle}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.crew{cursor:pointer}tr.crew:hover td{background:var(--panel2)}.tag{font-size:12.5px;color:var(--gold);margin-left:8px}.dim{color:var(--muted)}
+.open{background:#110e24}.open td{padding:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:26px}
+.grid h4{margin:0 0 10px;font-size:14px}.f{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 9px;color:var(--muted);font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.alert{border:1px solid #6b4e1c;background:#2a1f12;border-radius:10px;padding:11px 16px;margin:0 0 10px}.alert.red{border-color:#7c3a4a;background:#2c1420}
+code{background:var(--night);border:1px solid var(--line);border-radius:6px;padding:8px 12px;display:block;overflow-wrap:anywhere;font:13.5px Consolas,monospace;user-select:all}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--text);color:#17132e;border-radius:9px;padding:11px 18px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:80vw}#toast.on{opacity:1}
+dialog{background:var(--panel);color:var(--text);border:1px solid #47406e;border-radius:14px;padding:24px;max-width:460px;width:calc(100% - 32px)}dialog::backdrop{background:#06051099}dialog p{color:var(--muted);white-space:pre-line}dialog .acts{justify-content:flex-end;border:0;padding:0}
+.wrap{overflow-x:auto}
+@media(max-width:760px){.app{display:block}nav{position:static;height:auto;border-right:0;padding:14px;display:flex;flex-wrap:wrap}nav h1{width:100%}nav p{display:none}nav button{width:auto}main{padding:20px 16px 60px}.row{flex-wrap:wrap}th.h,td.h{display:none}input.long{width:100%}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div class="app"><nav aria-label="Pages"><h1>Lobby Tapes Cloud</h1><p id="ver"></p>
+<button data-p="home">Overview</button><button data-p="crews">Crews</button><button data-p="space">Space</button><button data-p="encode">Encoding</button><button data-p="server">Server</button><button data-p="log">Log</button></nav>
+<main id="main" tabindex="-1"></main></div><div id="toast" role="status"></div>
+<dialog id="dlg"><h3 style="margin-top:0" id="dt"></h3><p id="dp"></p><div id="dx"></div><div class="acts" id="da"></div></dialog>
+<script>
+"use strict";
+if(location.hash.length>20){sessionStorage.setItem("key",location.hash.slice(1));history.replaceState(null,"","/")}
+const key=sessionStorage.getItem("key")||"",$=s=>document.querySelector(s),main=$("#main");
+const G=1073741824;let S=null,page="home",openCrew=0,find="",sort="new",dirty=false;
+const esc=t=>String(t??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const size=b=>{b=Math.max(0,b||0);const u=["B","KB","MB","GB","TB"];let i=0;while(b>=1000&&i<4){b/=1024;i++}return(i>2&&b<100?b.toFixed(1).replace(/\.0$/,""):Math.round(b))+" "+u[i]};
+const lasting=s=>{for(const[n,w]of[[86400,"day"],[3600,"hour"],[60,"minute"]])if(s>=n){const k=Math.floor(s/n);return k+" "+w+(k>1?"s":"")}return"a moment"};
+const pct=(a,b)=>b>0?Math.min(100,a/b*100):0;
+const bar=(a,b,l)=>`<div class="bar" role="img" aria-label="${esc(l||size(a)+" of "+size(b))}"><i class="${pct(a,b)>90?"hot":""}" style="width:${pct(a,b)}%"></i></div>`;
+let tt;function toast(t){const e=$("#toast");e.textContent=t;e.className="on";clearTimeout(tt);tt=setTimeout(()=>e.className="",3200)}
+async function call(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Panel-Key":key,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||"the server said "+r.status);return j}
+async function send(path,body,said){try{const j=await call(path,body||{});dirty=false;if(said)toast(said);await load(true);return j}catch(e){toast("That didn't work: "+e.message);dirty=false;draw();return null}}
+function ask(title,text,yes,bad){return new Promise(done=>{const d=$("#dlg");$("#dt").textContent=title;$("#dp").textContent=text;$("#dx").innerHTML="";$("#da").innerHTML=`<button class="b" id="no">Cancel</button><button class="b ${bad?"bad":"main"}" id="ok">${esc(yes)}</button>`;
+ let v=false;$("#no").onclick=()=>d.close();$("#ok").onclick=()=>{v=true;d.close()};d.onclose=()=>done(v);d.showModal()})}
+async function load(force){try{S=await call("/api/state");$("#ver").textContent="Build "+S.build.build;const a=document.activeElement;
+ if(force||(!dirty&&!$("#dlg").open&&!(a&&/INPUT|SELECT/.test(a.tagName)&&main.contains(a))))draw()}
+ catch(e){if(!S||force)main.innerHTML=`<h2>Can't open the panel</h2><p class="sub">${esc(e.message)}</p><p>On the server, run this and open the link it prints:</p><code>gl_server --panel</code>`}}
+const row=(b,why,ctl)=>`<div class="row"><div><b>${b}</b><span class="why">${why}</span></div><div class="ctl">${ctl}</div></div>`;
+const num=(k,v,unit,o={})=>`<input type="number" data-set="${k}" value="${v}" min="${o.min??1}" step="${o.step??1}" aria-label="${esc(o.label||k)}"><span class="dim">${unit}</span>`;
+const sw=(k,v,l)=>`<input type="checkbox" role="switch" class="sw" data-set="${k}" ${v?"checked":""} aria-label="${esc(l)}">`;
+const pick=(k,list,v,l,attr="data-set")=>`<select ${attr}="${k}" aria-label="${esc(l)}">${list.some(o=>String(o[0])===String(v))?"":`<option value="${esc(v)}" selected>${esc(v)}</option>`}${list.map(o=>`<option value="${o[0]}" ${String(o[0])===String(v)?"selected":""}>${o[1]}</option>`).join("")}</select>`;
+const codecs=[["h264","H.264 (plays everywhere)"],["hevc","H.265 (smaller)"],["av1","AV1 (smallest, slowest)"]],heights=[[0,"As sent"],[1080,"1080p"],[720,"720p"],[540,"540p"],[480,"480p"]],rates=[[0,"As sent"],[60,"60"],[30,"30"]],quals=[["small","Small"],["balanced","Balanced"],["high","High"]];
+function alerts(){const m=S.machine,s=S.settings,cap=S.media.cap_bytes,o=[];
+ if(m.disk_total&&m.disk_free<5*G)o.push(["red",`The drive is nearly full: ${size(m.disk_free)} left.`]);
+ else if(m.disk_total&&m.disk_free<cap-S.media.used_bytes)o.push(["",`The drive has ${size(m.disk_free)} free, less than the ${size(cap-S.media.used_bytes)} still set aside for videos. Lower the total under Space.`]);
+ if(S.promised_bytes>cap)o.push(["",`The crews' spaces add up to ${size(S.promised_bytes)}, more than the ${size(cap)} in total. That's fine until most crews fill theirs.`]);
+ if(!s.open_crews)o.push(["","Nobody new can start a crew right now."]);
+ if(s.encode_on&&!S.encoding.available)o.push(["","Making videos smaller is on, but ffmpeg isn't on this server."]);
+ if(S.update&&S.update.newest&&!s.auto_update)o.push(["",`Build ${S.update.newest} is out. Install it under Server.`]);
+ return o.map(([c,t])=>`<div class="alert ${c}">${esc(t)}</div>`).join("")}
+const V={
+home(){const m=S.media,top=[...S.crews].sort((a,b)=>b.used_bytes-a.used_bytes).slice(0,5);
+ return`<h2>Overview</h2><p class="sub">${esc(S.address)}</p>${alerts()}<div class="card"><div class="big">${size(m.used_bytes)} <small>of ${size(m.cap_bytes)} used</small></div><div style="margin-top:12px">${bar(m.used_bytes,m.cap_bytes)}</div>
+ <dl class="facts"><div><dt>Crews</dt><dd>${S.crews.length} of ${S.settings.max_crews}</dd></div><div><dt>Coming in</dt><dd>${size(S.traffic.in_bps)}/s</dd></div><div><dt>Going out</dt><dd>${size(S.traffic.out_bps)}/s</dd></div><div><dt>This month</dt><dd>${size(S.traffic.month_in+S.traffic.month_out)}</dd></div><div><dt>Drive free</dt><dd>${size(S.machine.disk_free)}</dd></div><div><dt>Processor</dt><dd>${Math.round(S.machine.cpu_pct)}%</dd></div><div><dt>Memory free</dt><dd>${size(S.machine.ram_free)}</dd></div></dl></div>
+ <h3>Crews using the most</h3><div class="rows">${top.map(c=>`<div class="row"><b style="min-width:150px">${esc(c.name)}</b><div style="flex:1">${bar(c.used_bytes,c.space_bytes)}</div><span class="dim" style="min-width:140px;text-align:right">${size(c.used_bytes)} of ${size(c.space_bytes)}</span></div>`).join("")||`<div class="row dim">No crews yet. They show up here when someone starts one in the app.</div>`}</div>`},
+crews(){let l=S.crews.filter(c=>!find||c.name.toLowerCase().includes(find.toLowerCase()));
+ const by={new:(a,b)=>b.id-a.id,used:(a,b)=>b.used_bytes-a.used_bytes};l.sort(by[sort]);
+ return`<h2>Crews</h2><p class="sub">${S.crews.length} of ${S.settings.max_crews}. Click a crew to change its space, places or encoding.</p><div class="ctl" style="margin-bottom:14px"><input class="long" id="find" placeholder="Find a crew" aria-label="Find a crew" value="${esc(find)}"><select id="sort" aria-label="Order">${[["new","Newest first"],["used","Most space first"]].map(o=>`<option value="${o[0]}" ${o[0]===sort?"selected":""}>${o[1]}</option>`).join("")}</select></div>
+ <div class="rows wrap"><table><thead><tr><th>Crew</th><th>Space</th><th class="h">Encoding</th></tr></thead><tbody>${l.map(c=>`<tr class="crew" data-crew="${c.id}"><td><button class="b" style="border:0;background:none;padding:0;font-weight:600;white-space:normal;text-align:left" aria-expanded="${openCrew===c.id}">${esc(c.name)}</button>${c.blocked?'<span class="tag">Paused</span>':""}</td><td class="n" style="min-width:170px">${bar(c.used_bytes,c.space_bytes)}<span class="dim" style="font-size:13px">${size(c.used_bytes)} of ${size(c.space_bytes)}</span></td><td class="h">${c.encode.how==="off"?"Off":c.encode.how==="own"?"Own":"Usual"}</td></tr>${openCrew===c.id?detail(c):""}`).join("")||`<tr><td colspan="3" class="dim">${S.crews.length?"Nothing matches.":"No crews yet."}</td></tr>`}</tbody></table></div>`},
+space(){const s=S.settings;return`<h2>Space</h2><p class="sub">${size(S.media.used_bytes)} used. The drive has ${size(S.machine.disk_free)} free.</p><div class="rows">
+ ${row("Total for everyone","Uploads stop here, whatever the crews' own limits say. Leave some of the drive free.",num("media_cap_gb",s.media_cap_gb,"GB",{min:5,label:"Total for everyone"}))}
+ ${row("Space for each crew","When a crew's space is full, its own oldest videos make room. You can give one crew more or less under Crews.",num("crew_space_gb",s.crew_space_gb,"GB",{label:"Space for each crew"}))}
+ ${row("One person's share of a week","How much one person can send before their own oldest game copies go.",num("member_cap_gb",s.member_cap_gb,"GB",{label:"One person's share"}))}
+ ${row("Biggest clip","One clip in full quality can be up to this size.",num("full_reserve_gb",s.full_reserve_gb,"GB",{label:"Biggest clip"}))}
+ ${row("Keep videos for","After this they're deleted here. Nobody's own recordings are touched.",num("retention_days",s.retention_days,"days",{label:"Days to keep videos"}))}</div>
+ <h3>How many</h3><div class="rows">${row("Crews","Nobody can start another one past this.",num("max_crews",s.max_crews,"crews",{label:"Crews"}))}${row("Places in a crew","You can give one crew more or fewer under Crews.",num("max_members",s.max_members,"people",{label:"Places in a crew"}))}</div>`},
+encode(){const s=S.settings,e=S.encoding,t=e.test&&e.test.codecs,sp=c=>t&&t[c]?t[c].ok?t[c].speed+"x":"doesn't work here":"not measured";
+ return`<h2>Encoding</h2><p class="sub">Makes shared games smaller in the quiet hours. The sound is never changed.</p>${e.available?"":`<div class="alert">ffmpeg isn't on this server. Put ffmpeg.exe and ffprobe.exe next to gl_server.exe and start it again.</div>`}
+ <div class="card"><b>${e.busy?"Making a video smaller":s.encode_on||e.running_now?"Waiting for its next video":"Off"}</b>${e.busy?`<div style="margin:10px 0">${bar(e.progress,1,Math.round(e.progress*100)+"%")}</div>`:""}<div class="dim">${e.waiting} waiting, ${size(e.saved_bytes)} saved so far</div><div class="acts"><button class="b" data-do="run" ${e.available?"":"disabled"}>Start now</button><button class="b" data-do="stop">Stop</button><button class="b" data-do="test" ${e.available&&!e.testing?"":"disabled"}>${e.testing?"Measuring…":"Measure speed"}</button></div></div>
+ <h3>For every crew</h3><div class="rows">${row("Make videos smaller","One crew can have it off, or a format of its own, under Crews.",sw("encode_on",s.encode_on,"Make videos smaller"))}
+ ${row("Quiet hours","On your clock. The same time twice means all day.",`<input type="time" data-time="encode_start" value="${s.encode_start}" aria-label="From"><span class="dim">to</span><input type="time" data-time="encode_end" value="${s.encode_end}" aria-label="Until">`)}
+ ${row("Format",`Speed here: H.264 ${sp("h264")}, H.265 ${sp("hevc")}, AV1 ${sp("av1")}. 1x means an hour of video takes an hour.`,pick("encode_codec",codecs,s.encode_codec,"Format"))}
+ ${row("Picture","Never made bigger than it was sent.",pick("encode_height",heights,s.encode_height,"Picture height"))}${row("Frames per second","Fewer makes files smaller and motion less smooth.",pick("encode_fps",rates,s.encode_fps,"Frames per second"))}${row("Quality","Small saves the most space.",pick("encode_quality",quals,s.encode_quality,"Quality"))}</div>`},
+server(){const s=S.settings,u=S.update;return`<h2>Server</h2><p class="sub">Running for ${lasting(S.uptime_s)}. ${S.blocked_addresses} address${S.blocked_addresses===1?" is":"es are"} blocked for knocking too often.</p><div class="rows">
+ ${row("Open to new crews","Anyone with the app can start a crew. Off: crews that are here carry on, and can still invite friends.",sw("open_crews",s.open_crews,"Open to new crews"))}
+ ${row("Address","What the app connects to. Use a name you own, so you can move the server later.",`<input class="long" data-set="public_address" value="${esc(S.address)}" aria-label="Address">`)}
+ ${row("Speed coming in","0 is no limit.",num("in_mbps",s.in_mbps,"Mbit/s",{min:0,label:"Speed coming in"}))}${row("Speed going out","0 is no limit.",num("out_mbps",s.out_mbps,"Mbit/s",{min:0,label:"Speed going out"}))}
+ ${row("Videos are locked on the drive",S.locked?"Encrypted with a key that stays on this server. Someone who copies the files can't watch them, and this panel never shows what's in them.":"The key isn't there.",`<span class="dim">Always on</span>`)}
+ ${u?row("Update by itself",u.newest?`Build ${u.newest} is out.`:"It's on the newest version, as far as it knows.",`<button class="b" data-up="${u.newest?"install":"look"}">${u.newest?"Install now":"Look now"}</button>`+sw("auto_update",s.auto_update,"Update by itself")):""}</div>
+ <h3>What the app needs to find this server</h3><code>${esc(S.cloud_line)}</code><p class="dim">This isn't a secret. It goes into the app, which checks it's really talking to this server.</p>`},
+log(){return`<h2>Log</h2><p class="sub">The last 100 things that changed on the server. Who uses it isn't written down.</p><div class="rows wrap"><table><thead><tr><th>When</th><th>What</th></tr></thead><tbody>${S.log.map(l=>`<tr><td class="n dim">${new Date(l.ms).toLocaleString()}</td><td>${esc(l.what)}</td></tr>`).join("")}</tbody></table></div>`}};
+function detail(c){const e=c.encode,own=e.how==="own";return`<tr class="open"><td colspan="3"><div class="grid"><div><h4>Limits</h4><label class="f">Space, GB (0 is the usual ${S.settings.crew_space_gb})<input type="number" min="0" id="cs" value="${Math.round(c.own_space_gb*10)/10}"></label><label class="f">Places (0 is the usual ${S.settings.max_members})<input type="number" min="0" max="50" id="cp" value="${c.own_places}"></label><label class="f">Name<input id="cn" maxlength="40" value="${esc(c.name)}"></label></div>
+ <div><h4>Encoding</h4><label class="f">Make videos smaller${pick("how",[["default","As for everyone"],["own","Its own format"],["off","Never"]],e.how,"Encoding for this crew","data-e")}</label><div id="own" ${own?"":"hidden"}><label class="f">Format${pick("encode_codec",codecs,e.encode_codec,"Format","data-e")}</label><label class="f">Picture${pick("encode_height",heights,e.encode_height,"Picture","data-e")}</label><label class="f">Frames per second${pick("encode_fps",rates,e.encode_fps,"Frames per second","data-e")}</label><label class="f">Quality${pick("encode_quality",quals,e.encode_quality,"Quality","data-e")}</label></div></div>
+</div><div class="acts"><button class="b main" data-a="save">Save</button><button class="b" data-a="pause">${c.blocked?"Let it run again":"Pause this crew"}</button><button class="b" data-a="again">Encode skipped videos again</button><button class="b bad" data-a="clear" ${c.used_bytes?"":"disabled"}>Delete its videos</button><button class="b bad" data-a="remove">Remove crew</button></div></td></tr>`}
+function draw(){if(!S)return;document.querySelectorAll("nav button").forEach(b=>b.dataset.p===page?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));const y=scrollY;main.innerHTML=V[page]();scrollTo(0,y)}
+document.querySelector("nav").onclick=e=>{const p=e.target.dataset.p;if(p){page=p;dirty=false;draw();scrollTo(0,0)}};
+main.addEventListener("input",e=>{if(e.target.id==="find"){find=e.target.value;const at=e.target.selectionStart;draw();const f=$("#find");f.focus();f.setSelectionRange(at,at)}else if(e.target.closest(".open"))dirty=true});
+main.addEventListener("change",e=>{const t=e.target,k=t.dataset.set;if(t.id==="sort"){sort=t.value;return draw()}
+ if(t.dataset.e==="how"){$("#own").hidden=t.value!=="own";return}
+ if(t.dataset.time){if(!t.value)return;return send("/api/settings",{[t.dataset.time]:t.value.slice(0,5),utc_offset_min:-new Date().getTimezoneOffset()},"Saved")}
+ if(!k)return;const v=t.type==="checkbox"?t.checked:t.type==="number"||["encode_height","encode_fps"].includes(k)?Number(t.value):t.value.trim();send("/api/settings",{[k]:v},"Saved")});
+main.addEventListener("click",async e=>{const b=e.target.closest("button"),d=b?b.dataset:{};
+ if(d.do)return send("/api/encoding/"+d.do,{},d.do==="stop"?"Stopped":"Started");if(d.up)return send("/api/update/"+d.up,{},d.up==="look"?"Looking":"Installing");
+ const c=S.crews.find(x=>x.id===openCrew);
+ if(d.a&&c){const at="/api/crews/"+c.id;
+  if(d.a==="save"){const en={};main.querySelectorAll("[data-e]").forEach(s=>en[s.dataset.e]=["encode_height","encode_fps"].includes(s.dataset.e)?Number(s.value):s.value);const b={encode:en},sp=Number($("#cs").value),pl=Number($("#cp").value),nm=$("#cn").value.trim();if(Math.abs(sp-Math.round(c.own_space_gb*10)/10)>.01)b.space_gb=sp;if(pl!==c.own_places)b.places=pl;if(nm!==c.name)b.name=nm;
+   if(en.how===c.encode.how&&(en.how!=="own"||Object.keys(en).every(k=>en[k]===c.encode[k])))delete b.encode;
+   if(b.space_gb!==undefined&&(b.space_gb||S.settings.crew_space_gb)*G<c.used_bytes&&!await ask("Make the space smaller than what's in it?","Its oldest videos are deleted until it fits.","Make smaller",1))return;return send(at,b,"Saved")}
+  if(d.a==="pause"){if(!c.blocked&&!await ask("Pause "+c.name+"?","It can't send or watch anything until you let it run again. Nothing is deleted right away, but videos still go when they're too old.","Pause"))return;return send(at,{blocked:!c.blocked},c.blocked?"Running again":"Paused")}
+  if(d.a==="again")return send(at+"/again",{},"They're back in the queue");
+  if(d.a==="clear"){if(await ask("Delete all videos of "+c.name+"?",size(c.used_bytes)+" goes from this server for good. The crew stays.","Delete videos",1))send(at+"/clear",{},"Deleted");return}
+  if(d.a==="remove"){if(await ask("Remove "+c.name+"?","The crew and all its videos are deleted from this server for good.","Remove crew",1)){openCrew=0;send(at+"/remove",{},"Removed")}return}}
+ const r=e.target.closest("tr.crew");if(r){const id=Number(r.dataset.crew);openCrew=openCrew===id?0:id;dirty=false;draw()}});
+load(true);setInterval(()=>{if(!document.hidden)load()},5000);
+</script></body></html>

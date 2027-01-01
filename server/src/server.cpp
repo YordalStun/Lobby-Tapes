@@ -76,6 +76,7 @@ bool FriendServer::open(std::string* err) {
     impl_->in.set_mbps(impl_->set.in_mbps);
     impl_->out.set_mbps(impl_->set.out_mbps);
     impl_->rev = now_ms();
+    if (!open_vault(err)) return false;
 
     // The server's own certificate lasts about two years: make the next one in good time.
     auto cert = read_file(opt_.data_dir / "server.pem");
@@ -95,7 +96,34 @@ bool FriendServer::open(std::string* err) {
   }
 }
 
+bool FriendServer::open_vault(std::string* err) {
+  auto& d = *impl_->db;
+  bool needed = false;
+  {
+    std::lock_guard lk(d.mutex());
+    Stmt s(d.raw(), "SELECT 1 FROM uploads WHERE mark<>'' AND status<>'deleted' LIMIT 1");
+    needed = s.step();
+  }
+  std::error_code ec;
+  if (opt_.new_media_key) {
+    if (std::string why; impl_->vault.open(opt_.data_dir, !needed, &why)) return true;  // the key works: nothing to give up
+    const fs::path key = opt_.data_dir / "media.key";
+    if (fs::exists(key, ec)) fs::rename(key, opt_.data_dir / std::format("media.key.{}", now_ms()), ec);
+    std::vector<std::string> ids;
+    {
+      std::lock_guard lk(d.mutex());
+      Stmt s(d.raw(), "SELECT id FROM uploads WHERE mark<>'' AND status<>'deleted'");
+      while (s.step()) ids.push_back(s.str(0));
+    }
+    for (auto& id : ids) delete_upload(id, "its key is gone");
+    needed = false;
+  }
+  return impl_->vault.open(opt_.data_dir, !needed, err);
+}
+
 void FriendServer::audit(const std::string& who, const std::string& what) {
+  // On a server for everyone what people do is nobody's business: only what was done to the server itself is written down.
+  if (settings().cloud && who != "panel" && who != "server" && who != "console") return;
   impl_->db->run("INSERT INTO audit(ts_ms,who,what) VALUES(?,?,?)", {now_ms(), who, what});
   log_info("audit: {} {}", who, what);
 }
@@ -130,6 +158,7 @@ bool FriendServer::change_settings(const json& j, std::string* err, const std::s
     if (!what.empty()) audit(who, what);
   }
   apply_lan_mode();
+  if (running_) start_panel();
   if (impl_->encoder) impl_->encoder->wake();
   impl_->maint_cv.notify_all();
   changed();
@@ -236,7 +265,7 @@ std::optional<NewUser> FriendServer::issue_device(const std::string& username, s
   if (!s.step()) { if (err) *err = "no such user"; return std::nullopt; }
   const int64_t uid = s.i64(0);
   const std::string role = s.str(1), name = s.str(2);
-  auto dev = crypto::make_client_cert(impl_->ca, name, role, 365);  // decided: 1-year friend certificate
+  auto dev = crypto::make_client_cert(impl_->ca, name, role, settings().cloud ? 3650 : 365);  // decided: 1-year friend certificate. In the cloud it's all there is to sign in with
   if (!dev) { if (err) *err = "could not create the device certificate"; return std::nullopt; }
   NewUser nu;
   nu.username = name;
@@ -288,7 +317,7 @@ std::optional<NewUser> FriendServer::add_user(const std::string& username, const
     if (!g.step()) { if (err) *err = "no such crew: " + group; return std::nullopt; }
     gid = g.i64(0);
   }
-  if (const int64_t total = caps_total() + cap; total > set.multicam_share()) {
+  if (const int64_t total = caps_total() + cap; !set.cloud && total > set.multicam_share()) {
     if (err) *err = std::format("weekly shares would total {} but only {} is set aside for shared games", size_text(total), size_text(set.multicam_share()));
     return std::nullopt;
   }
@@ -332,8 +361,9 @@ std::optional<std::string> FriendServer::reset_password(const std::string& usern
 bool FriendServer::set_weekly_cap(const std::string& username, int64_t bytes, std::string* err, const std::string& who) {
   auto& d = *impl_->db;
   std::lock_guard lk(d.mutex());
-  const int64_t share = settings().multicam_share();
-  if (bytes <= 0 || caps_total(username) + bytes > share) {
+  const auto set = settings();
+  const int64_t share = set.cloud ? set.media_cap : set.multicam_share();
+  if (bytes <= 0 || (set.cloud ? bytes : caps_total(username) + bytes) > share) {
     if (err) *err = std::format("everyone's weekly shares together can be at most {}", size_text(share));
     return false;
   }
@@ -361,12 +391,14 @@ bool FriendServer::set_display_name(const std::string& username, const std::stri
 bool FriendServer::remove_user(const std::string& username, std::string* err, const std::string& who) {
   auto& d = *impl_->db;
   std::vector<std::string> files;
+  int64_t gid = 0;
   {
     std::lock_guard lk(d.mutex());
-    Stmt s(d.raw(), "SELECT id,is_admin FROM users WHERE username=?");
+    Stmt s(d.raw(), "SELECT id,is_admin,COALESCE(group_id,0) FROM users WHERE username=?");
     s.bind(1, username);
     if (!s.step()) { if (err) *err = "no such user"; return false; }
     const int64_t uid = s.i64(0);
+    gid = s.i64(2);
     if (s.i64(1)) { if (err) *err = "the owner can't be removed"; return false; }
     // What was stored in LAN Mode stays until the owner deletes it: it goes on under the owner, with this person's name on it.
     d.run("UPDATE uploads SET from_name=CASE WHEN from_name='' THEN (SELECT display_name FROM users WHERE id=?) ELSE from_name END, "
@@ -375,13 +407,14 @@ bool FriendServer::remove_user(const std::string& username, std::string* err, co
     f.bind(1, uid);
     while (f.step()) files.push_back(f.str(0));
     d.run("DELETE FROM tokens WHERE user_id=?", {uid});
-    d.run("DELETE FROM codes WHERE user_id=? AND kind='device'", {uid});
+    d.run("DELETE FROM codes WHERE user_id=?", {uid});
     d.run("DELETE FROM requests WHERE requester_id=? OR owner_id=?", {uid, uid});
     d.run("DELETE FROM users WHERE id=?", {uid});  // devices, presence and uploads go with it
   }
   std::error_code ec;
   for (auto& id : files) fs::remove(media_path(id), ec);
   audit(who, "removed " + username);
+  settle_crew(gid);
   changed();
   return true;
 }
@@ -508,7 +541,7 @@ void FriendServer::maintenance() {
       delete_upload(id, "over cap");
     }
   };
-  trim("lan=0 AND kind<>'multicam'", set.full_reserve);
+  if (!set.cloud) trim("lan=0 AND kind<>'multicam'", set.full_reserve);  // with crews each crew's own space is the limit
   trim("lan=0", set.media_cap);
   d.run("DELETE FROM played WHERE created_ms<?", {now - 400 * 86400000LL});
   d.run("DELETE FROM uploads WHERE status='deleted' AND created_ms<? AND id NOT IN (SELECT upload_id FROM requests WHERE upload_id IS NOT NULL)", {now - 30 * 86400000LL});
@@ -565,7 +598,9 @@ std::optional<FriendServer::Caller> FriendServer::auth(const httplib::Request& r
   if (!u.step()) { error(res, 401, "this device has been revoked"); return std::nullopt; }
   c.username = u.str(0); c.role = u.str(1); c.group_id = u.i64(2); c.admin = u.i64(3) != 0; c.name = u.str(4);
   impl_->gate->known(req.remote_addr, now_ms());
+  if (admin && settings().cloud) { error(res, 403, "a server for everyone is looked after from its panel"); return std::nullopt; }
   if (admin && !c.admin) { error(res, 403, "only the owner can do this"); return std::nullopt; }
+  if (c.group_id && crew_rules(c.group_id).blocked) { error(res, 403, "this crew has been paused by whoever runs the server", "crew_blocked"); return std::nullopt; }
   if (admin && u.i64(5)) { error(res, 403, "choose your own password first"); return std::nullopt; }
   return c;
 }
@@ -582,15 +617,39 @@ void FriendServer::start_encoder() {
     std::vector<EncodeHost::Job> out;
     auto& d = *impl_->db;
     std::lock_guard lk(d.mutex());
-    Stmt s(d.raw(), "SELECT up.id,u.display_name,up.game_name,up.game_id,up.bytes_received,up.duration_ms FROM uploads up JOIN users u ON u.id=up.user_id "
+    const auto all = settings().target;
+    std::map<int64_t, CrewRules> rules;
+    Stmt s(d.raw(), "SELECT up.id,u.display_name,up.game_name,up.game_id,up.bytes_received,up.duration_ms,COALESCE(up.group_id,0) FROM uploads up JOIN users u ON u.id=up.user_id "
                     "WHERE up.status='ready' AND up.lan=0 AND up.kind='multicam' AND up.encode_state='' ORDER BY up.created_ms");
     while (s.step()) {
+      const int64_t gid = s.i64(6);
+      if (!rules.contains(gid)) rules[gid] = crew_rules(gid);
+      const auto& r = rules[gid];
+      if (r.encode == CrewRules::Encode::Off) continue;
       const std::string game = s.str(2).empty() ? s.str(3) : s.str(2);
-      out.push_back({s.str(0), s.str(1) + (game.empty() ? "" : " \u00b7 " + game), media_path(s.str(0)), s.i64(4), static_cast<double>(s.i64(5)) / 1000});
+      out.push_back({s.str(0), s.str(1) + (game.empty() ? "" : " \u00b7 " + game), media_path(s.str(0)), s.i64(4), static_cast<double>(s.i64(5)) / 1000, r.encode == CrewRules::Encode::Own ? r.target : all});
     }
     return out;
   };
+  h.open = [this](const EncodeHost::Job& job, const fs::path& work) -> std::optional<fs::path> {
+    std::string mark;
+    {
+      auto& d = *impl_->db;
+      std::lock_guard lk(d.mutex());
+      Stmt s(d.raw(), "SELECT mark FROM uploads WHERE id=? AND status='ready'");
+      s.bind(1, job.id);
+      if (!s.step()) return std::nullopt;
+      mark = s.str(0);
+    }
+    if (mark.empty()) return fs::path{};
+    const fs::path plain = work / (job.id + ".open.mp4");
+    if (impl_->vault.copy(job.file, mark, plain, "", &running_)) return plain;
+    std::error_code ec;
+    fs::remove(plain, ec);
+    return std::nullopt;
+  };
   h.hold = [this]() -> std::string {
+    if (settings().cloud) return {};  // with so many crews somebody always plays or sends. It's at the lowest priority
     if (impl_->transfers.any(Transfers::In)) return "a friend is sending a video";
     if (settings().encode_wait_games) {
       auto& d = *impl_->db;
@@ -611,10 +670,20 @@ void FriendServer::start_encoder() {
   h.replace = [this](const std::string& id, const fs::path& made, int64_t bytes, const std::string& note) {
     if (impl_->transfers.touching(id)) return false;
     auto& d = *impl_->db;
-    std::lock_guard lk(d.mutex());
     std::error_code ec;
-    fs::rename(made, media_path(id), ec);
-    if (ec) return false;
+    const std::string mark = settings().locks() ? Vault::new_mark() : "";
+    fs::path file = made;
+    if (!mark.empty()) {
+      file = media_path(id);
+      file += ".new";
+      if (!impl_->vault.copy(made, "", file, mark, &running_)) { fs::remove(file, ec); return false; }
+    }
+    std::lock_guard lk(d.mutex());
+    if (impl_->transfers.touching(id)) { if (file != made) fs::remove(file, ec); return false; }
+    fs::rename(file, media_path(id), ec);
+    if (ec) { if (file != made) fs::remove(file, ec); return false; }
+    if (file != made) fs::remove(made, ec);
+    d.run("UPDATE uploads SET mark=? WHERE id=?", {mark, id});
     d.run("UPDATE uploads SET orig_bytes=CASE WHEN orig_bytes=0 THEN bytes_received ELSE orig_bytes END, bytes_received=?, bytes_expected=?, encode_state='done', encode_note=?, encoded_ms=? WHERE id=?",
           {bytes, bytes, note, now_ms(), id});
     changed();
@@ -631,7 +700,14 @@ void FriendServer::start_updater() {
   UpdateHost h;
   h.by_itself = [this] { return settings().auto_update; };
   h.hold = [this]() -> std::string {
-    if (settings().lan_mode) return "LAN Mode is on";
+    const auto set = settings();
+    if (set.lan_mode) return "LAN Mode is on";
+    if (set.cloud) {
+      // Never a moment without anyone. Between 4 and 6 at night it goes ahead: what's on its way carries on by itself.
+      const int now = minutes_of_day(now_ms(), set.utc_offset_min);
+      if (now >= 240 && now < 360) return {};
+      return impl_->transfers.any(Transfers::In) || impl_->transfers.any(Transfers::Out) ? "a video is on its way" : "";
+    }
     if (impl_->transfers.any(Transfers::In) || impl_->transfers.any(Transfers::Out)) return "a video is on its way";
     auto& d = *impl_->db;
     std::lock_guard lk(d.mutex());
@@ -686,6 +762,7 @@ bool FriendServer::start(std::string* err) {
   start_encoder();
   join_routes();
   routes();
+  crew_routes();
   admin_routes();
   auto try_bind = [&](const std::string& addr) {
     return opt_.port == 0 ? impl_->http->bind_to_any_port(addr) : (impl_->http->bind_to_port(addr, opt_.port) ? opt_.port : -1);
@@ -714,7 +791,7 @@ bool FriendServer::start(std::string* err) {
         else count_traffic();
         // The owner sees who was blocked in the log. A flood from everywhere is one line.
         const auto blocked = impl_->gate->new_blocks();
-        if (blocked.size() > 3) audit("server", std::format("blocked {} addresses that kept knocking", blocked.size()));
+        if (blocked.size() > 3 || (settings().cloud && !blocked.empty())) audit("server", std::format("blocked {} address{} that kept knocking", blocked.size(), blocked.size() == 1 ? "" : "es"));
         else for (auto& ip : blocked) audit("server", "blocked " + ip + ", which kept knocking");
       } catch (const std::exception& e) { log_error("maintenance: {}", e.what()); }
       lk.lock();
@@ -726,12 +803,14 @@ bool FriendServer::start(std::string* err) {
   impl_->http->wait_until_ready();
   apply_lan_mode();
   start_updater();
+  start_panel();
   log_info("Lobby Tapes server {} listening on {}:{}", version_full(), opt_.bind, port_);
   return true;
 }
 
 void FriendServer::stop() {
   if (!running_.exchange(false)) return;
+  stop_panel();
   if (impl_->updater) impl_->updater->stop();
   { std::lock_guard lk(impl_->lan_mu); impl_->lan.stop(); }
   if (impl_->encoder) impl_->encoder->stop();

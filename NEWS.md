@@ -5,6 +5,12 @@ Plain words, one line each, the biggest first.
 
 ## Next
 
+- Another PC of yours? Save a file under Crew, You, take it along and open it there. Your crew's server needs this version too.
+- Lobby Tapes can run a crew on a server for everyone: start one with nothing but a name, without a user name, password or e-mail address. What's shared there is encrypted on the server's drive, and whoever runs it only sees crew names and how much room they take.
+- Your own server can encrypt shared videos on its drive too: Crew, Admin, Storage.
+
+## Build 304
+
 - Instant replay opens in more games: also in those that keep the keys to themselves, and in those Windows wrongly takes for full screen. If there's nothing to show, it says so over the game.
 - Small, medium and large in the replay only change the video now. The reels, buttons and words around it stay the same size.
 - When a game starts, "Lobby Tapes is active" shows over it for a few seconds, dressed in your theme. If you see it, the replay can show there too. Switch it off in Settings.

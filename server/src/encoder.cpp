@@ -211,9 +211,10 @@ std::string Encoder::encoder_for(const std::string& codec) const {
 }
 
 std::optional<EncodeHost::Job> Encoder::next_job(const RunSettings& s, int64_t left) {
-  const double x = speed(s.target);
   const int64_t whole = s.encode_start == s.encode_end ? 24 * 3600'000LL : static_cast<int64_t>((s.encode_end - s.encode_start + 1440) % 1440) * 60'000LL;
   for (auto& j : host_.waiting()) {
+    if (encoder_for(j.target.codec).empty()) { host_.mark(j.id, "failed", "this server's ffmpeg can't make " + j.target.label()); continue; }
+    const double x = speed(j.target);
     if (x > 0 && j.seconds > 0) {
       const auto need = static_cast<int64_t>(j.seconds / x * 1.1 * 1000);
       if (!now_ && need > whole) { host_.mark(j.id, "skipped", "too long to finish in the quiet hours"); continue; }
@@ -238,14 +239,23 @@ void Encoder::loop() {
   const int64_t left = window_left_ms(s);
   if (left <= 0) return say(std::format("Waits until {:02}:{:02}", s.encode_start / 60, s.encode_start % 60));
   if (auto why = host_.hold(); !why.empty()) return say("Waiting: " + why);
-  if (encoder_for(s.target.codec).empty()) return say("this server's ffmpeg can't make " + s.target.label());
   auto job = next_job(s, left);
   if (!job) {
     now_ = false;
     return say(host_.waiting().empty() ? "Nothing left to do" : "The rest won't fit before the quiet hours end");
   }
   cancel_ = false;
-  encode(*job, s.target);
+  // ffmpeg needs to read it: a locked one is unlocked beside it for as long as that takes.
+  fs::path plain;
+  if (host_.open) {
+    say("Opening " + job->name);
+    const auto p = host_.open(*job, work_);
+    if (!p) return host_.mark(job->id, "failed", "this file couldn't be opened");
+    plain = *p;
+  }
+  struct Gone { fs::path p; ~Gone() { std::error_code ec; if (!p.empty()) fs::remove(p, ec); } } gone{plain};
+  if (!plain.empty()) job->file = plain;
+  encode(*job, job->target);
   wake();  // straight on to the next
 }
 

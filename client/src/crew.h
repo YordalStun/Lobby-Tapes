@@ -68,6 +68,10 @@ struct CrewData {
   std::string group, me, name;    // crew, your user name, the name the crew sees
   bool is_admin = false;
   std::string invite;             // the crew's one-line invite (owner only)
+  bool leads = false;             // the crew's leader, on a server somebody else runs
+  bool can_leave = false;         // the server can take you out of it, with everything you shared
+  bool can_export = false;        // the server makes files to take along to another PC
+  bool cloud = false;             // it's a server for everyone
   int64_t cap_bytes = 0, used_bytes = 0;
   int retention_days = 7;
   std::vector<CrewPc> pcs;

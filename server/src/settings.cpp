@@ -45,6 +45,7 @@ json RunSettings::to_json() const {
           {"encode_codec", target.codec}, {"encode_height", target.height}, {"encode_fps", target.fps},
           {"encode_quality", target.quality}, {"encode_kbps", target.kbps},
           {"lan_mode", lan_mode}, {"lan_since_ms", lan_since_ms},
+          {"cloud", cloud}, {"open_crews", open_crews}, {"crew_space_gb", gb(crew_space)}, {"max_crews", max_crews}, {"lock_videos", lock_videos},
           {"auto_update", auto_update}, {"utc_offset_min", utc_offset_min}};
 }
 
@@ -62,6 +63,11 @@ std::string setting_label(const std::string& k, const RunSettings& s) {
   if (k == "in_mbps") return "changed the speed limit for sending to " + speed(s.in_mbps);
   if (k == "out_mbps") return "changed the speed limit for downloading to " + speed(s.out_mbps);
   if (k == "lan_mode") return "switched LAN Mode " + on(s.lan_mode);
+  if (k == "cloud") return s.cloud ? "made this a server for everyone" : "made this a server for one crew again";
+  if (k == "open_crews") return s.open_crews ? "opened the server: anyone with the app can start a crew" : "closed the server: nobody new can start a crew";
+  if (k == "crew_space_gb") return "changed the space of a crew to " + gb(s.crew_space);
+  if (k == "max_crews") return std::format("changed how many crews fit to {}", s.max_crews);
+  if (k == "lock_videos") return "switched encrypting videos on the drive " + on(s.lock_videos);
   if (k == "auto_update") return "switched the server updating by itself " + on(s.auto_update);
   if (k == "encode_on") return "switched making games smaller " + on(s.encode_on);
   if (k == "encode_start") return "changed the start of the quiet hours to " + hhmm(s.encode_start);
@@ -73,6 +79,46 @@ std::string setting_label(const std::string& k, const RunSettings& s) {
   if (k == "encode_quality") return "changed the video quality to " + t.quality;
   if (k == "encode_kbps") return "changed the video bitrate to " + (t.kbps ? std::format("{:.3g} Mb/s", t.kbps / 1000.0) : "automatic");
   return {};  // not a setting of ours
+}
+
+bool read_target(const json& j, EncodeTarget* t, std::string* err) {
+  EncodeTarget n = *t;
+  std::string bad;
+  auto num = [&](const char* key, double hi, const char* what, int& v, int step) {
+    auto it = j.find(key);
+    if (it == j.end()) return;
+    if (!it->is_number() || it->get<double>() < 0 || it->get<double>() > hi) bad = std::format("{} must be 0 to {:g}", what, hi);
+    else v = static_cast<int>(it->get<double>()) / step * step;
+  };
+  num("encode_height", 4320, "picture height", n.height, 2);
+  num("encode_fps", 240, "frames per second", n.fps, 1);
+  num("encode_kbps", 100000, "video bitrate (kbps)", n.kbps, 1);
+  if (auto it = j.find("encode_codec"); it != j.end()) {
+    const std::string c = it->is_string() ? it->get<std::string>() : "";
+    if (c != "h264" && c != "hevc" && c != "av1") bad = "pick H.264, H.265 or AV1";
+    else n.codec = c;
+  }
+  if (auto it = j.find("encode_quality"); it != j.end()) {
+    const std::string q = it->is_string() ? it->get<std::string>() : "";
+    if (q != "small" && q != "balanced" && q != "high") bad = "pick small, balanced or high quality";
+    else n.quality = q;
+  }
+  if (!bad.empty()) { if (err) *err = bad; return false; }
+  *t = n;
+  return true;
+}
+
+std::string CrewRules::encode_json() const {
+  if (encode == Encode::Default) return {};
+  if (encode == Encode::Off) return R"({"off":true})";
+  return json{{"encode_codec", target.codec}, {"encode_height", target.height}, {"encode_fps", target.fps}, {"encode_quality", target.quality}, {"encode_kbps", target.kbps}}.dump();
+}
+void CrewRules::read_encode(const std::string& text) {
+  encode = Encode::Default;
+  const json j = json::parse(text, nullptr, false);
+  if (!j.is_object()) return;
+  if (j.value("off", false)) encode = Encode::Off;
+  else if (read_target(j, &target, nullptr)) encode = Encode::Own;
 }
 
 bool RunSettings::apply(const json& j, std::string* err) {
@@ -109,28 +155,22 @@ bool RunSettings::apply(const json& j, std::string* err) {
   num("max_members", 1, 50, "crew size", [&](double v) { n.max_members = static_cast<int>(v); });
   num("in_mbps", 0, 100000, "speed limit (Mbps)", [&](double v) { n.in_mbps = v; });
   num("out_mbps", 0, 100000, "speed limit (Mbps)", [&](double v) { n.out_mbps = v; });
-  num("encode_height", 0, 4320, "picture height", [&](double v) { n.target.height = static_cast<int>(v) / 2 * 2; });
-  num("encode_fps", 0, 240, "frames per second", [&](double v) { n.target.fps = static_cast<int>(v); });
-  num("encode_kbps", 0, 100000, "video bitrate (kbps)", [&](double v) { n.target.kbps = static_cast<int>(v); });
+  if (std::string why; bad.empty() && !read_target(j, &n.target, &why)) bad = why;
   num("utc_offset_min", -14 * 60, 14 * 60, "clock offset", [&](double v) { n.utc_offset_min = static_cast<int>(v); });
   flag("lan_mode", n.lan_mode);
   num("lan_since_ms", 0, 9e15, "time", [&](double v) { n.lan_since_ms = static_cast<int64_t>(v); });
+  num("crew_space_gb", 1, 100000, "a crew's space (GB)", [&](double v) { n.crew_space = bytes(v); });
+  num("max_crews", 1, 10000, "crews", [&](double v) { n.max_crews = static_cast<int>(v); });
+  flag("cloud", n.cloud);
+  flag("open_crews", n.open_crews);
+  flag("lock_videos", n.lock_videos);
   flag("auto_update", n.auto_update);
   flag("encode_on", n.encode_on);
   flag("encode_wait_games", n.encode_wait_games);
   time("encode_start", n.encode_start);
   time("encode_end", n.encode_end);
-  if (auto it = j.find("encode_codec"); it != j.end()) {
-    const std::string c = it->is_string() ? it->get<std::string>() : "";
-    if (c != "h264" && c != "hevc" && c != "av1") bad = "pick H.264, H.265 or AV1";
-    else n.target.codec = c;
-  }
-  if (auto it = j.find("encode_quality"); it != j.end()) {
-    const std::string q = it->is_string() ? it->get<std::string>() : "";
-    if (q != "small" && q != "balanced" && q != "high") bad = "pick small, balanced or high quality";
-    else n.target.quality = q;
-  }
   if (bad.empty() && n.full_reserve >= n.media_cap) bad = "leave some space for shared games: full-quality clips can't use all of it";
+  if (n.cloud) n.lan_mode = false;  // it trusts a network, and here anyone can be on it
   if (!bad.empty()) { if (err) *err = bad; return false; }
   *this = n;
   return true;

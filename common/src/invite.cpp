@@ -123,6 +123,16 @@ std::string authority_tag(const std::string& hex) {
 
 std::string format_invite(const Invite& v) { return v.address() + "/" + v.code + "/" + v.tag; }
 
+std::optional<Invite> parse_cloud(std::string_view text) {
+  const std::string s = without_scheme(text);
+  const auto slash = s.find('/');
+  if (slash == std::string::npos) return std::nullopt;
+  const auto a = parse_address(s.substr(0, slash));
+  const auto tag = tidy_tag(s.substr(slash + 1));
+  if (!a || tag.empty()) return std::nullopt;
+  return Invite{a->host, a->port, "", tag};
+}
+
 std::optional<Invite> parse_invite(std::string_view text, std::string* why) {
   auto fail = [&](const char* msg) {
     if (why) *why = msg;

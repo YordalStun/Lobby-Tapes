@@ -21,6 +21,10 @@ struct Invite {
   std::string url() const;      // https://host:port
 };
 
+// The server for everyone that we run, "HOST:PORT/FINGERPRINT" as its panel shows it. Empty: there isn't one yet, and the app
+// says so. It's part of the program, so only a signed update can point the app at another server.
+constexpr const char* kCloudServer = "";
+
 constexpr int kDefaultServerPort = 8443;
 constexpr const char* kCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";  // no 0/O/1/I
 
@@ -28,6 +32,9 @@ std::string format_invite(const Invite& v);
 // Finds the invite inside whatever was pasted (a whole chat message is fine).
 // On failure `why` is a sentence for the person who pasted it.
 std::optional<Invite> parse_invite(std::string_view text, std::string* why = nullptr);
+
+// "HOST:PORT/FINGERPRINT": a server where anyone can start a crew. An invite without a code.
+std::optional<Invite> parse_cloud(std::string_view text);
 
 // "k7qf 9tmb-x4" -> "K7QF-9TMB-X4"; empty when it can't be a code.
 std::string tidy_code(std::string_view code);

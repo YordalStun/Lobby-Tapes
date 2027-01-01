@@ -217,6 +217,7 @@ ServerState load_server_state() {
   s.url = j.value("server_url", "");
   s.username = j.value("username", "");
   s.setup_build = j.value("setup_build", 0);
+  s.only_cert = j.value("only_cert", false);
   s.configured = !s.url.empty() && fs::exists(paths::app_data() / L"server" / L"device.p12");
   return s;
 }
@@ -425,6 +426,7 @@ bool ServerApi::login(const std::string& user, const std::string& password, bool
   auto st = parse_object(txt ? *txt : "");
   st["username"] = user;
   st["password"] = protect(password);
+  st["only_cert"] = j.value("certificate_only", false);
   atomic_write(state_file(), st.dump(2));
   log_info("signed in to Crew Clips");
   return true;
@@ -445,7 +447,7 @@ void ServerApi::forget_credentials() {
   }
   auto txt = read_file(state_file());
   auto st = parse_object(txt ? *txt : "");
-  if (!st.empty()) {
+  if (!st.empty() && !st.value("only_cert", false)) {
     st.erase("password");
     atomic_write(state_file(), st.dump(2));
   }
@@ -517,7 +519,17 @@ bool JoinDoor::knock(std::string* err) {
   bool ok = false;
   if (!h.status) *err = "Can't reach " + inv_.address() + ": " + h.error + ". Is the server on, and is the address right?";
   else {
-    const std::string ca = parse_object(h.body).value("ca_pem", "");
+    const auto said = parse_object(h.body);
+    auto number = [&](const char* k) { auto it = said.find(k); return it != said.end() && it->is_number() ? (int)it->get<double>() : 0; };
+    auto flag = [&](const char* k) { auto it = said.find(k); return it != said.end() && it->is_boolean() && it->get<bool>(); };
+    cloud_.kind = flag("cloud") ? "cloud" : "";
+    cloud_.open = flag("open_crews");
+    cloud_.places = number("places");
+    cloud_.days = number("retention_days");
+    cloud_.space_gb = number("crew_space_gb");
+    cloud_.seats_left = 1;
+    cloud_.only_cert = true;
+    const std::string ca = said.value("ca_pem", "");
     if (h.status != 200 || ca.empty()) *err = "There's something at " + inv_.address() + ", but it isn't a Lobby Tapes server (or it's an old one).";
     else if (authority_tag(sha256_hex(pem_to_der(ca))) != inv_.tag || !shown || !signed_by(shown, ca))
       *err = "The server at " + inv_.address() + " isn't the one this invite was made for. Ask for a fresh invite.";
@@ -537,10 +549,17 @@ std::string sentence(std::string s) {
 
 bool JoinDoor::lookup(JoinInfo* out, std::string* err) {
   if (!knock(err)) return false;
+  if (inv_.code.empty()) {
+    if (cloud_.kind.empty()) { *err = "You need an invite for the server at " + inv_.address() + "."; return false; }
+    *out = cloud_;
+    return true;
+  }
   auto r = send("POST", "/join/lookup", json{{"code", inv_.code}}.dump());
   if (r.status != 200) { *err = sentence(reply_error(r)); return false; }
   auto j = parse_object(r.body);
   auto str = [&](const char* k) { auto it = j.find(k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); };
+  if (auto it = j.find("certificate_only"); it != j.end() && it->is_boolean()) out->only_cert = it->get<bool>();
+  if (auto it = j.find("pin"); it != j.end() && it->is_boolean()) out->pin = it->get<bool>();
   out->kind = str("kind");
   out->crew = str("crew");
   out->username = str("username");
@@ -557,7 +576,7 @@ bool JoinDoor::join(const JoinForm& f, std::string* why, std::string* err) {
   why->clear();
   if (!knock(err)) return false;
   const json b = {{"code", inv_.code}, {"username", f.username}, {"display_name", f.display_name}, {"password", f.password}, {"crew_name", f.crew_name}};
-  auto r = send("POST", "/join", b.dump());
+  auto r = send("POST", inv_.code.empty() ? "/join/crew" : "/join", b.dump());
   auto j = parse_object(r.body);
   if (r.status != 201) {
     if (auto it = j.find("why"); it != j.end() && it->is_string()) *why = *it;
@@ -573,7 +592,8 @@ bool JoinDoor::come_in(const json& j, const std::string& user, const std::string
   if (!store_setup(j["setup_file"], inv_.url(), err)) return false;
   ServerApi api;
   if (!api.open(err)) return false;
-  if (!api.login(j.value("username", user), password, nullptr, err)) { *err = "You're in, but signing in failed: " + *err; return false; }
+  const bool only_cert = j.value("certificate_only", false);  // the word is never looked at; it marks this PC as signed in
+  if (!api.login(j.value("username", user), only_cert ? "certificate" : password, nullptr, err)) { *err = "You're in, but signing in failed: " + *err; return false; }
   log_info("joined Crew Clips");
   return true;
 }

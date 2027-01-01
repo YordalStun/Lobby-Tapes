@@ -153,3 +153,13 @@ TEST("multicam: recordings line up on the game's clock, and videos get back in s
   for (; looks < 200 && std::abs(off) >= 25; ++looks) { r = catch_up_rate((int64_t)off, r); off += 100 * (r - 1); }
   CHECK(looks < 60);
 }
+
+TEST("invite: a server for everyone is an address and a fingerprint, and no code") {
+  const std::string tag = "ABCDEFGHIJKLMNOPQRST";
+  auto c = parse_cloud("cloud.example.com:31862/" + tag);
+  CHECK(c && c->host == "cloud.example.com" && c->port == 31862 && c->code.empty() && c->tag == tag);
+  CHECK(!parse_cloud("cloud.example.com:31862"));
+  CHECK(!parse_cloud("cloud.example.com/K7QF-9TMB-X4/" + tag));  // an invite is something else
+  CHECK(!parse_cloud(""));
+  CHECK(std::string(kCloudServer).empty() || parse_cloud(kCloudServer));  // what's built in has to make sense
+}

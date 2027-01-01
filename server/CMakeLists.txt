@@ -19,10 +19,22 @@ else()
   find_package(OpenSSL 3 REQUIRED)
 endif()
 
+# The panel's page goes into the program as it is. In pieces, because a compiler limits how long one string can be.
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/panel.html _page HEX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/panel.html)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _page "${_page}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/panel_page.h @ONLY CONTENT
+"#pragma once
+#include <string_view>
+namespace gl::server {
+inline constexpr unsigned char kPanelBytes[] = {@_page@};
+inline const std::string_view kPanelPage{reinterpret_cast<const char*>(kPanelBytes), sizeof kPanelBytes};
+}
+")
 add_library(gl_server_lib STATIC src/crypto.cpp src/db.cpp src/server.cpp src/join.cpp src/routes.cpp
   src/admin.cpp src/settings.cpp src/transfers.cpp src/sysinfo.cpp src/proc.cpp src/encoder.cpp src/lan.cpp src/gate.cpp
-  src/versions.cpp src/updater.cpp)
-target_include_directories(gl_server_lib PUBLIC src ${CMAKE_SOURCE_DIR}/third_party)
+  src/versions.cpp src/updater.cpp src/vault.cpp src/crews.cpp src/panel.cpp)
+target_include_directories(gl_server_lib PUBLIC src ${CMAKE_SOURCE_DIR}/third_party PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 target_compile_definitions(gl_server_lib PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
 target_link_libraries(gl_server_lib PUBLIC gl_common gl_sqlite3 OpenSSL::SSL OpenSSL::Crypto)
 if(WIN32)

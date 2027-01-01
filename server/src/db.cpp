@@ -160,6 +160,24 @@ UPDATE settings SET value='3' WHERE key='schema';
 COMMIT;
 )SQL");
   }
+  if (db.get_setting("schema") == "3") {
+    // 4: a server for everyone. Crews with a space, places and encoding of their own, and videos locked on the drive:
+    // `mark` is what a file's own key is made with, empty for one that isn't locked.
+    db.exec(R"SQL(
+BEGIN;
+ALTER TABLE groups ADD COLUMN space_bytes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE groups ADD COLUMN places INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE groups ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE groups ADD COLUMN encode TEXT NOT NULL DEFAULT '';
+ALTER TABLE codes ADD COLUMN pin TEXT NOT NULL DEFAULT '';
+ALTER TABLE codes ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE uploads ADD COLUMN mark TEXT NOT NULL DEFAULT '';
+CREATE INDEX uploads_crew ON uploads(group_id, status, created_ms);
+CREATE INDEX users_crew ON users(group_id);
+UPDATE settings SET value='4' WHERE key='schema';
+COMMIT;
+)SQL");
+  }
 }
 
 }  // namespace gl::db

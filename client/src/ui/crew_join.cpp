@@ -53,19 +53,29 @@ void CrewView::paint_connect() {
     enter_ = check;
     y += 54;
     y += form_note(x, y, w);
-    link(x, y, L"I have a setup file (.gl-cert) instead", [this] { if (on_setup_file) on_setup_file(); });
+    link(x, y, L"I have a file from my other PC", [this] { if (on_setup_file) on_setup_file(); });
     y_ = r.bottom + 16;
   }
 
   // Cloud
   {
-    D2D1_RECT_F r = card(x_, y_, w_, 88);
-    cv_.stroke(r, 0xFFFFFF, 0.05f, 14);
-    cv_.text(L"Cloud", {r.left + 26, r.top + 16, r.right - 180, r.top + 44}, 19, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    cv_.text(L"We\u2019d run the server for you: nothing to set up.", {r.left + 26, r.top + 46, r.right - 26, r.top + 68}, 14, kMuted, 0.8f);
-    D2D1_RECT_F tag{r.right - 146, r.top + 18, r.right - 22, r.top + 44};
-    cv_.fill(tag, 0xFFFFFF, 0.08f, 13);
-    cv_.text(L"Coming later", tag, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    const auto cloud = parse_cloud(kCloudServer);
+    const std::wstring what = cloud ? L"Nothing to set up. Start a crew on our server and send your friends the invite. Got an invite from one of them? Paste it above."
+                                    : L"We\u2019d run the server for you: nothing to set up.";
+    const float w = w_ - 52, th = cv_.para_height(what, w, 14);
+    D2D1_RECT_F r = card(x_, y_, w_, cloud ? 56 + th + 62 : 88);
+    cv_.stroke(r, 0xFFFFFF, cloud ? 0.08f : 0.05f, 14);
+    cv_.text(L"Cloud", {r.left + 26, r.top + 16, r.right - 180, r.top + 44}, 19, cloud ? kText : kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    cv_.para(what, {r.left + 26, r.top + 48, r.left + 26 + w, r.top + 52 + th}, 14, kMuted, cloud ? 1.f : 0.8f);
+    if (cloud) {
+      cv_.hgrad({r.left, r.top + 18, r.left + 3, r.bottom - 18}, kViolet, kPink, 1, 1.5f);
+      const float by = r.top + 48 + th + 16;
+      button(r.left + 26, by, busy_ ? L"Checking\u2026" : L"Start a crew", Look::Main, busy_ ? Click{} : Click([this, c = *cloud] { knock(c); }));
+    } else {
+      D2D1_RECT_F tag{r.right - 146, r.top + 18, r.right - 22, r.top + 44};
+      cv_.fill(tag, 0xFFFFFF, 0.08f, 13);
+      cv_.text(L"Coming later", tag, 12.5f, kMuted, 1, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
     y_ = r.bottom + 26;
   }
 
@@ -87,9 +97,25 @@ void CrewView::paint_connect() {
 
 void CrewView::check_invite() {
   std::string why;
+  if (const auto cloud = parse_cloud(trim(narrow(typed("invite"))))) return knock(*cloud);  // a server for everyone, by its own line
   const auto inv = parse_invite(narrow(typed("invite")), &why);
   if (!inv) return fail(widen(why), "invite");
-  invite_ = *inv;
+  knock(*inv);
+}
+
+bool CrewView::open_key(const std::string& file_text) {
+  const json j = json::parse(file_text, nullptr, false);
+  if (!j.is_object() || jstr(j, "type") != "lobbytapes-key") return false;
+  std::string why;
+  const auto inv = parse_invite(jstr(j, "line"), &why);
+  if (!inv) fail(widen(why));
+  else if (!busy_) knock(*inv);
+  return true;
+}
+
+void CrewView::knock(const Invite& to) {
+  const Invite* inv = &to;
+  invite_ = to;
   form_error_ = L"Checking " + widen(inv->address()) + L"\u2026";
   busy_ = true;
   auto info = std::make_shared<JoinInfo>();
@@ -102,15 +128,19 @@ void CrewView::check_invite() {
     busy_ = false;
     form_error_.clear();
     info_ = *info;
-    again_ = info_.kind == "crew" && info_.seats_left <= 0;  // no room for anyone new, but you may be in already
+    again_ = info_.kind == "crew" && info_.seats_left <= 0 && !info_.only_cert;  // no room for anyone new, but you may be in already
     ticket_ = {};
+    const bool cloud = info_.kind == "cloud";
+    if (info_.only_cert && info_.kind == "crew" && info_.seats_left <= 0)
+      return fail(widen(info_.crew) + L" is full right now. In it already? On a PC that\u2019s in, open Crew \u203a You and save a file for your other PCs. Then open it here.");
     if (again_) form_error_ = widen(info_.crew) + L" is full right now, so nobody new can join. In it already? Then sign in.";
+    if (cloud && !info_.open) return fail(L"No new crews can be started right now. Try again later.");
     join_ = Join::Form;
     scroll_ = 0;
     drop_boxes();
     redraw();
     UpdateWindow(hwnd_);
-    focus(again_ ? "user" : info_.kind == "device" ? "password" : info_.kind == "setup" && info_.crew.empty() ? "crew" : "name");
+    focus(again_ ? "user" : info_.kind == "device" ? "password" : cloud || (info_.kind == "setup" && info_.crew.empty()) ? "crew" : "name");
   });
   redraw();
 }
@@ -120,15 +150,21 @@ void CrewView::check_invite() {
 void CrewView::paint_join() {
   link(x_, y_ - 6, L"\u2039  Back", [this] { join_ = Join::Choose; form_error_.clear(); form_bad_.clear(); drop_boxes(); });
   y_ += 30;
-  const bool owner = info_.kind == "setup", device = info_.kind == "device";
+  const bool plain = info_.only_cert && !info_.pin;  // no password: a name is all it takes
+  const bool cloud = info_.kind == "cloud", owner = info_.kind == "setup" || cloud, device = info_.kind == "device";
   const std::wstring crew = widen(info_.crew);
   std::wstring head, sub;
-  if (owner) {
+  if (cloud) {
+    head = L"Start a crew";
+    sub = L"You lead it: you invite people and can take them out again.";
+    if (info_.places > 0 && info_.space_gb > 0)
+      sub += std::format(L" There\u2019s room for {} people and {} GB of shared videos, which stay for {} days.", info_.places, info_.space_gb, info_.days);
+  } else if (owner) {
     head = L"Set up your crew";
     sub = L"This makes you its owner: you invite people and look after the server from the Admin pages here in the app.";
   } else if (device) {
     head = L"Welcome back, " + widen(info_.name);
-    sub = L"Type the password you use for " + crew + L" and this PC is connected too.";
+    sub = info_.pin ? L"Type the PIN you chose when you saved the file on your other PC." : plain ? L"Press the button and this PC is connected to " + crew + L" too." : L"Type the password you use for " + crew + L" and this PC is connected too.";
   } else {
     head = L"Join " + crew;
     std::wstring who;
@@ -144,12 +180,13 @@ void CrewView::paint_join() {
 
   const float in = 26, gap = 20, x = x_ + in, w = w_ - 2 * in, half = (w - gap) / 2;
   const bool ask_crew = owner && info_.crew.empty();
-  float h = 24 + (device ? 84 : (ask_crew ? 88 : 0) + 88 + 22 + 88) + (form_error_.empty() ? 0 : cv_.para_height(form_error_, w, 13.5f) + 12) + 30 + 24;
+  float h = 24 + (device ? (plain ? 0 : 84) : (ask_crew ? 88 : 0) + 88 + 22 + (plain ? 0 : 88)) + (form_error_.empty() ? 0 : cv_.para_height(form_error_, w, 13.5f) + 12) + 30 + 24;
   D2D1_RECT_F r = card(x_, y_, w_, h);
   cv_.stroke(r, 0xFFFFFF, 0.08f, 14);
   float y = r.top + 22;
-  if (device) {
-    labelled_box("password", x, y, half, L"Your password", L"", true);
+  if (device && plain) {
+  } else if (device) {
+    labelled_box("password", x, y, half, info_.pin ? L"PIN" : L"Your password", L"", true);
     y += 84;
   } else {
     if (ask_crew) {
@@ -157,21 +194,23 @@ void CrewView::paint_join() {
       y += 88;
     }
     labelled_box("name", x, y, half, L"Your name", L"What the crew sees", false, L"", 24);
-    labelled_box("user", x + half + gap, y, half, L"User name", L"For signing in", false, L"", 32);
+    if (!plain) labelled_box("user", x + half + gap, y, half, L"User name", L"For signing in", false, L"", 32);
     y += 68;
     cv_.text(L"You can change it whenever you like.", {x, y, x + half, y + 20}, 12.5f, kMuted);
-    cv_.text(L"Letters, numbers, dots and dashes. This one stays.", {x + half + gap, y, x + w, y + 20}, 12.5f, kMuted);
+    if (!plain) cv_.text(L"Letters, numbers, dots and dashes. This one stays.", {x + half + gap, y, x + w, y + 20}, 12.5f, kMuted);
     y += 42;
-    labelled_box("password", x, y, half, L"Password", L"At least 8 characters", true);
-    labelled_box("again", x + half + gap, y, half, L"Password again", L"", true);
-    y += 88;
+    if (!plain) {
+      labelled_box("password", x, y, half, L"Password", L"At least 8 characters", true);
+      labelled_box("again", x + half + gap, y, half, L"Password again", L"", true);
+      y += 88;
+    }
   }
   y += form_note(x, y - 4, w);
   Click go = busy_ ? Click{} : Click([this] { send_join(); });
   button(x + w, y, busy_ ? L"One moment\u2026" : owner ? L"Create the crew" : device ? L"Connect this PC" : L"Join " + (crew.size() > 24 ? L"the crew" : crew), Look::Main, go, true);
   enter_ = go;
   y_ = r.bottom + 14;
-  if (!owner && !device && !busy_) {
+  if (!owner && !device && !plain && !busy_) {
     cv_.text(L"In this crew already?", {x_, y_, x_ + 200, y_ + 22}, 13.5f, kMuted);
     link(x_ + cv_.text_width(L"In this crew already?", 13.5f) + 8, y_, L"Sign in", [this] {
       again_ = true;
@@ -185,7 +224,13 @@ void CrewView::paint_join() {
     }, 13.5f);
     y_ += 32;
   }
-  note(L"Connecting to " + widen(invite_.address()) + L". Your password is only sent there, over a secure connection, and kept encrypted on this PC.", kMuted, 12.5f);
+  if (plain) {
+    note(L"No user name, no password, no e-mail: this PC gets a certificate, and that\u2019s how the server knows you. In a crew already? On a PC that\u2019s in, open "
+         L"Crew \u203a You, save a file for your other PCs, and open it here instead.", kMuted, 12.5f);
+    y_ += 6;
+  } else note(L"Connecting to " + widen(invite_.address()) + L". Your password is only sent there, over a secure connection, and kept encrypted on this PC.", kMuted, 12.5f);
+  if (plain) note(L"Other crews never see yours. What you share is encrypted on its way and on the server\u2019s drive. Whoever runs the server could still open it, "
+                  L"because the server makes videos smaller. For videos that nobody else can reach, run your own server.", kMuted, 12.5f);
 }
 
 void CrewView::send_join() {
@@ -196,13 +241,15 @@ void CrewView::send_join() {
     f.crew_name = trim(narrow(typed("crew")));
     f.username = trim(narrow(typed("user")));
     f.display_name = tidy_display_name(narrow(typed("name")), &why);
-    if (info_.kind == "setup" && info_.crew.empty() && f.crew_name.empty()) return fail(L"Give your crew a name.", "crew");
+    if ((info_.kind == "cloud" || (info_.kind == "setup" && info_.crew.empty())) && f.crew_name.empty()) return fail(L"Give your crew a name.", "crew");
     if (f.display_name.empty()) return fail(widen(why), "name");
+    if (!info_.only_cert) {
     if (!valid_username(f.username)) return fail(L"User names are 2 to 32 letters, numbers, dots or dashes, without spaces.", "user");
     if (pw.size() < 8) return fail(L"Use a password of at least 8 characters.", "password");
     if (narrow(typed("again")) != pw) return fail(L"The two passwords aren\u2019t the same.", "again");
-  } else if (pw.empty()) {
-    return fail(L"Type your password.", "password");
+    }
+  } else if (pw.empty() && (!info_.only_cert || info_.pin)) {
+    return fail(info_.pin ? L"Type the PIN." : L"Type your password.", "password");
   }
   f.password = pw;
   busy_ = true;
@@ -213,9 +260,9 @@ void CrewView::send_join() {
     a.ok = JoinDoor(inv).join(f, why.get(), &a.error);
     return a;
   }, [this, why](const CrewHub::Answer& a) {
-    if (a.ok) return connected(info_.kind == "setup" ? L"Your crew is ready. Copy the invite and send it to your friends." : L"You\u2019re in!");
+    if (a.ok) return connected(info_.kind == "setup" || info_.kind == "cloud" ? L"Your crew is ready. Copy the invite and send it to your friends." : L"You\u2019re in!");
     static const std::map<std::string, std::string> at = {{"wrong_password", "password"}, {"short_password", "password"}, {"bad_username", "user"},
-                                                          {"username_taken", "user"}, {"bad_name", "name"}, {"name_taken", "name"}, {"bad_crew_name", "crew"}};
+                                                          {"username_taken", "user"}, {"bad_name", "name"}, {"name_taken", "name"}, {"bad_crew_name", "crew"}, {"crew_taken", "crew"}};
     auto it = at.find(*why);
     fail(widen(a.error), it == at.end() ? "" : it->second);
   });
@@ -254,7 +301,7 @@ void CrewView::paint_again() {
     cv_.text(widen(ticket_.check), {x, r.top + 18, r.right - in, r.top + 70}, 40, kCyan, 1, DWRITE_FONT_WEIGHT_BOLD);
     cv_.text(L"Waiting for your yes\u2026 This page goes on by itself.", {x, r.top + 74, r.right - in, r.top + 98}, 13.5f, kMuted);
     y_ = r.bottom + 14;
-    note(L"Don\u2019t have that PC any more? The owner of the crew can make a line for this one, under Admin \u203a People.", kMuted, 13);
+    note(L"Don\u2019t have that PC any more? Whoever leads the crew can make a line for this one.", kMuted, 13);
     return;
   }
   cv_.text(L"Sign in to " + widen(info_.crew), {x_, y_, x_ + w_, y_ + 40}, 26, kText, 1, DWRITE_FONT_WEIGHT_BOLD);
@@ -274,7 +321,7 @@ void CrewView::paint_again() {
   button(x, y, busy_ ? L"Signing in\u2026" : L"Sign in", Look::Main, go);
   enter_ = go;
   y_ = r.bottom + 14;
-  note(L"Forgotten it? The owner of the crew can give you a new one under Admin \u203a People.", kMuted, 13);
+  note(L"Forgotten it? Whoever leads the crew can give you a new one.", kMuted, 13);
 }
 
 void CrewView::send_again() {
@@ -368,7 +415,7 @@ void CrewView::paint_sign_in() {
   enter_ = go;
   link(x + bw + 18, y + 3, L"Use another invite", [this] { replacing_ = true; join_ = Join::Choose; form_error_.clear(); form_bad_.clear(); drop_boxes(); });
   y_ = r.bottom + 14;
-  note(L"Forgotten it? The owner of the crew can give you a new one under Admin \u203a People.", kMuted, 13);
+  note(L"Forgotten it? Whoever leads the crew can give you a new one.", kMuted, 13);
 }
 
 void CrewView::paint_new_password() {

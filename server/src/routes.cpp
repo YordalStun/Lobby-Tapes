@@ -50,21 +50,26 @@ void FriendServer::routes() {
     auto b = body_json(req);
     std::string fp = peer_fingerprint(req);
     if (!b || fp.empty()) return error(res, 400, "bad request");
-    const std::string user = text(*b, "username"), pw = text(*b, "password", 1000), machine = text(*b, "machine_id");
+    const std::string user = text(*b, "username"), pw = text(*b, "password", 1000);
+    std::string machine = text(*b, "machine_id");
+    if (settings().cloud && !machine.empty()) machine = crypto::sha256_hex(fp + machine);  // enough to know it again, and no use to anyone else
+    // On a server for everyone the PC's certificate is all there is. The connection itself has proven that this PC holds its key.
+    const bool only_cert = settings().cloud;
     int64_t uid = 0, expires = 0;
     std::string hash, bound, username;
     bool must_change = false, revoked = false, admin = false;
     {
       std::lock_guard lk(d.mutex());
       Stmt s(d.raw(), "SELECT u.id,u.pass_hash,u.must_change_password,dv.revoked,COALESCE(dv.machine_id,''),dv.expires_ms,u.is_admin,u.username "
-                      "FROM users u JOIN devices dv ON dv.user_id=u.id WHERE u.username=? AND dv.fingerprint=?");
-      s.bind(1, user).bind(2, fp);
+                      "FROM users u JOIN devices dv ON dv.user_id=u.id WHERE (u.username=? OR ?=1) AND dv.fingerprint=?");
+      s.bind(1, user).bind(2, static_cast<int64_t>(only_cert)).bind(3, fp);
       if (s.step()) {
         uid = s.i64(0); hash = s.str(1); must_change = s.i64(2) != 0; revoked = s.i64(3) != 0;
         bound = s.str(4); expires = s.i64(5); admin = s.i64(6) != 0; username = s.str(7);
       }
     }
-    if (!uid || !crypto::verify_password(pw, hash)) {
+    if (only_cert && !uid) return error(res, 401, "this PC isn't in a crew on this server any more", "not_here");
+    if (!uid || (!only_cert && !crypto::verify_password(pw, hash))) {
       note_failure(src);
       return error(res, 401, "wrong user name or password, or this certificate belongs to someone else", "wrong_password");
     }
@@ -79,13 +84,14 @@ void FriendServer::routes() {
     d.run("INSERT INTO tokens(token,user_id,kind,fingerprint,expires_ms) VALUES(?,?,?,?,?)",
           {crypto::sha256_hex(token), uid, std::string("user"), fp, now_ms() + opt_.session_hours * 3600000LL});
     const int client_build = static_cast<int>(whole(*b, "client_build"));
-    reply(res, 200, {{"token", token}, {"username", username}, {"must_change_password", must_change}, {"is_admin", admin}, {"server", build_to_json(this_build())},
+    reply(res, 200, {{"token", token}, {"username", username}, {"certificate_only", only_cert}, {"must_change_password", must_change && !only_cert}, {"is_admin", admin}, {"server", build_to_json(this_build())},
                      {"build_match", describe_match(compare_builds(client_build, this_build().build), client_build, this_build().build)}});
   });
 
   http.Post("/api/password", [this, &d](const httplib::Request& req, httplib::Response& res) {
     auto c = auth(req, res, false);
     if (!c) return;
+    if (settings().cloud) return error(res, 409, "there are no passwords here: this PC's certificate is enough", "certificate_only");
     const std::string src = "password:" + c->username;
     if (locked_out(src)) return error(res, 429, "too many wrong tries, try again in 15 minutes", "locked");
     auto b = body_json(req);
@@ -134,6 +140,7 @@ void FriendServer::routes() {
     const bool lead = c->role == "owner";
     reply(res, 200, {{"username", c->username}, {"name", c->name}, {"role", c->role}, {"is_admin", c->admin}, {"must_change_password", s.i64(3) != 0}, {"group", s.str(1)},
                      {"invite_code", lead ? s.str(2) : ""}, {"invite", lead && !s.str(2).empty() ? invite_line(s.str(2)) : ""},
+                     {"leads", lead && !c->admin}, {"can_leave", !c->admin}, {"can_export", true}, {"cloud", settings().cloud},
                      {"weekly_cap_bytes", cap}, {"used_bytes", used}, {"cap_warning", used * 100 >= cap * 80},
                      {"week_resets_utc", utc_iso(week_start_ms(now_ms()) + 7 * 86400000LL)},
                      {"retention_days", settings().retention_days}, {"pcs", pcs}, {"arrivals", arrivals},
@@ -158,6 +165,23 @@ void FriendServer::routes() {
     auto line = device_line(c->username, &err, c->username);
     if (!line) return error(res, 400, err);
     reply(res, 201, {{"line", *line}, {"hours", 24}});
+  });
+
+  // A file to take along to your other PCs. It holds a code and not a key: the server makes every PC its own certificate, and
+  // only for who knows the PIN (on a server for everyone) or your password. Good for a year; a new file ends the one before.
+  http.Post("/api/export", [this, &d](const httplib::Request& req, httplib::Response& res) {
+    auto c = auth(req, res, false);
+    if (!c) return;
+    auto b = body_json(req);
+    const std::string pin = b ? text(*b, "pin", 200) : "";
+    const bool only_cert = settings().cloud;
+    if (only_cert && pin.size() < 6) return error(res, 400, "use a PIN of at least 6 characters", "short_pin");
+    const std::string hash = only_cert ? crypto::hash_password(pin, opt_.pbkdf2_iterations) : "";
+    d.run("DELETE FROM codes WHERE kind='export' AND user_id=?", {c->user_id});
+    const std::string code = new_code("export", c->user_id, 365 * 86400'000LL);
+    d.run("UPDATE codes SET pin=? WHERE code_hash=?", {hash, crypto::sha256_hex(code)});
+    audit(c->username, "saved a file for their other PCs");
+    reply(res, 201, {{"line", invite_line(code)}, {"days", 365}});
   });
 
   // A new PC signed in as you: is that you? Only a PC of the same person can say so.
@@ -192,12 +216,16 @@ void FriendServer::routes() {
     g.bind(1, code);
     if (!g.step()) { note_failure(src); return error(res, 404, "that invite code doesn't match a crew", "wrong_code"); }
     if (g.i64(0) != c->group_id) {
+      const auto rules = crew_rules(g.i64(0));
+      if (rules.blocked) return error(res, 403, "this crew has been paused by whoever runs the server", "crew_blocked");
+      if (c->admin && settings().cloud) return error(res, 400, "the owner of the server stays in their own crew");
       Stmt n(d.raw(), "SELECT COUNT(*) FROM users WHERE group_id=?");
       n.bind(1, g.i64(0));
       n.step();
-      if (n.i64(0) >= settings().max_members) return error(res, 409, "this crew is full. Ask the owner to make room", "crew_full");
+      if (n.i64(0) >= places(rules)) return error(res, 409, "this crew is full. Ask the owner to make room", "crew_full");
       if (name_taken(g.i64(0), c->name, c->user_id)) return error(res, 409, "someone in that crew already uses your name. Change it first", "name_taken");
       d.run("UPDATE users SET group_id=?, role='member' WHERE id=?", {g.i64(0), c->user_id});
+      settle_crew(c->group_id);
       audit(c->username, "joined crew " + g.str(1));
       changed();
     }
@@ -348,13 +376,25 @@ void FriendServer::routes() {
         } else if (st != "pending") return error(res, 409, "that request is already " + st, "not_pending");
       }
     }
+    if (!lan) {
+      const auto rules = crew_rules(c->group_id);
+      const int64_t space = crew_space(rules);
+      if (set.cloud) {
+        Stmt half(d.raw(), "SELECT COUNT(*) FROM uploads WHERE user_id=? AND status='uploading'");
+        half.bind(1, c->user_id);
+        half.step();
+        if (half.i64(0) >= 30) return error(res, 429, "too many videos on their way at once. Let some finish first", "too_many");
+      }
+      if (space && bytes > space) return error(res, 413, "this video is bigger than all the space your crew has", "too_big");
+      if (space && !make_crew_room(c->group_id, bytes)) return error(res, 507, "your crew's space is full of videos that are still on their way", "full");
+    }
     std::string id = crypto::random_token(12);
     json tracks = b->contains("tracks") && (*b)["tracks"].is_array() ? (*b)["tracks"] : json::array();
     d.run("INSERT INTO uploads(id,user_id,group_id,session_id,game_id,game_name,match_key,kind,title,request_id,start_utc,duration_ms,"
-          "range_start_ms,range_end_ms,tracks,bytes_expected,created_ms,lan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "range_start_ms,range_end_ms,tracks,bytes_expected,created_ms,lan,mark) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           {id, c->user_id, c->group_id, session_id, text(*b, "game_id", 80), text(*b, "game_name", 80), text(*b, "match_key", 1000), kind, text(*b, "title", 120), request_id,
            text(*b, "start_utc", 40), whole(*b, "duration_ms"), whole(*b, "range_start_ms"), whole(*b, "range_end_ms"),
-           tracks.dump(-1, ' ', false, json::error_handler_t::replace), bytes, now_ms(), static_cast<int64_t>(lan)});
+           tracks.dump(-1, ' ', false, json::error_handler_t::replace), bytes, now_ms(), static_cast<int64_t>(lan), set.locks() ? Vault::new_mark() : std::string{}});
     if (request_id && kind != "multicam") {
       d.run("UPDATE requests SET status='uploading', upload_id=?, updated_ms=? WHERE id=?", {id, now_ms(), request_id});
       changed();
@@ -404,13 +444,13 @@ void FriendServer::routes() {
     } busy(*impl_, id);
     int64_t got = 0, want = 0, request_id = 0;
     bool lan = false;
-    std::string kind, what;
+    std::string kind, what, mark;
     {
       std::unique_lock lk(d.mutex());
-      Stmt s(d.raw(), "SELECT bytes_received,bytes_expected,status,kind,COALESCE(request_id,0),game_name,title,lan FROM uploads WHERE id=? AND user_id=? AND status<>'deleted'");
+      Stmt s(d.raw(), "SELECT bytes_received,bytes_expected,status,kind,COALESCE(request_id,0),game_name,title,lan,mark FROM uploads WHERE id=? AND user_id=? AND status<>'deleted'");
       s.bind(1, id).bind(2, c->user_id);
       if (!s.step()) { lk.unlock(); drain(reader); return error(res, 404, "no such upload"); }
-      got = s.i64(0); want = s.i64(1); kind = s.str(3); request_id = s.i64(4); lan = s.i64(7) != 0;
+      got = s.i64(0); want = s.i64(1); kind = s.str(3); request_id = s.i64(4); lan = s.i64(7) != 0; mark = s.str(8);
       what = s.str(6).empty() ? s.str(5) : s.str(6);
       const std::string status = s.str(2);
       // Resumable: the client sends the offset it thinks it is at; a mismatch tells it where to resume.
@@ -444,12 +484,18 @@ void FriendServer::routes() {
     f.seekp(got);
     const int64_t end = got + len;
     impl_->transfers.note(Transfers::In, id, c->name, what, 0, got, want);
+    std::string locked;
     const bool whole_part = reader([&](const char* p, size_t n) {
       while (n) {
         const size_t part = lan ? std::min<size_t>(n, 256 * 1024) : std::min(n, impl_->in.block(256 * 1024));
         if (got + static_cast<int64_t>(part) > end || !running_) return false;
         if (!lan) impl_->in.take(part, running_);
-        f.write(p, static_cast<std::streamsize>(part));
+        if (mark.empty()) f.write(p, static_cast<std::streamsize>(part));
+        else {
+          locked.assign(p, part);
+          if (!impl_->vault.turn(mark, got, locked.data(), part)) return false;
+          f.write(locked.data(), static_cast<std::streamsize>(part));
+        }
         if (!f) return false;
         got += static_cast<int64_t>(part);
         p += part;
@@ -493,16 +539,17 @@ void FriendServer::routes() {
     const std::string id = req.matches[1];
     auto file = std::make_shared<std::ifstream>();
     int64_t size = 0;
-    std::string what;
+    std::string what, mark;
     {
       std::lock_guard lk(d.mutex());
-      Stmt s(d.raw(), "SELECT up.group_id,up.status,up.user_id,up.bytes_received,up.game_name,up.title,u.display_name FROM uploads up JOIN users u ON u.id=up.user_id WHERE up.id=?");
+      Stmt s(d.raw(), "SELECT up.group_id,up.status,up.user_id,up.bytes_received,up.game_name,up.title,u.display_name,up.mark FROM uploads up JOIN users u ON u.id=up.user_id WHERE up.id=?");
       s.bind(1, id);
       if (!s.step() || s.i64(0) != c->group_id || s.str(1) == "deleted") return error(res, 404, "that video is no longer on the server", "gone");
       const bool own = s.i64(2) == c->user_id;
       // Downloads need owner consent: full-quality copies only once the owner approved.
       if (s.str(1) != "ready" && !(own && s.str(1) == "awaiting_owner")) return error(res, 409, "not available yet: " + s.str(1));
       size = s.i64(3);
+      mark = s.str(7);
       what = s.str(6) + (s.str(5).empty() && s.str(4).empty() ? "" : " \u00b7 " + (s.str(5).empty() ? s.str(4) : s.str(5)));
       // The app says how big the file was when it started. If the quiet hours have
       // made it smaller since, the second half of the new file wouldn't fit the first half of the old.
@@ -514,7 +561,7 @@ void FriendServer::routes() {
     const bool lan = from_nearby(req) && settings().lan_mode;  // no speed limit inside the house
     res.set_content_provider(
         static_cast<size_t>(size), "video/mp4",
-        [this, file, id, who = c->name, what, size, lan, buf = std::make_shared<std::string>()](size_t offset, size_t length, httplib::DataSink& sink) {
+        [this, file, id, mark, who = c->name, what, size, lan, buf = std::make_shared<std::string>()](size_t offset, size_t length, httplib::DataSink& sink) {
           const size_t n = lan ? std::min<size_t>(length, 256 * 1024) : std::min(length, impl_->out.block(256 * 1024));
           if (!lan) impl_->out.take(n, running_);
           if (!running_) return false;
@@ -523,7 +570,7 @@ void FriendServer::routes() {
           file->seekg(static_cast<std::streamoff>(offset));
           file->read(buf->data(), static_cast<std::streamsize>(n));
           const auto got = file->gcount();
-          if (got <= 0 || !sink.write(buf->data(), static_cast<size_t>(got))) return false;
+          if (got <= 0 || !impl_->vault.turn(mark, static_cast<int64_t>(offset), buf->data(), static_cast<size_t>(got)) || !sink.write(buf->data(), static_cast<size_t>(got))) return false;
           impl_->transfers.note(Transfers::Out, id, who, what, got, static_cast<int64_t>(offset) + got, size);
           return true;
         },

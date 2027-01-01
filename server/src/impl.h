@@ -19,6 +19,7 @@
 #include "throttle.h"
 #include "transfers.h"
 #include "updater.h"
+#include "vault.h"
 
 namespace gl::server {
 using nlohmann::json;
@@ -61,6 +62,15 @@ struct FriendServer::Impl {
   std::mutex arrive_mu;
   std::map<std::string, Arrival> arrivals;  // by the hash of the ticket that PC holds
   struct Link { std::string over; int64_t mbps = 0; };
+  Vault vault;
+  // Who started crews here lately, and who tried: by address, in memory.
+  struct Starts { std::vector<int64_t> made, tried; };
+  std::mutex start_mu;
+  std::map<std::string, Starts> starts;
+  std::unique_ptr<httplib::Server> panel;
+  std::thread panel_thread;
+  std::string panel_key;
+  int panel_port = 0;
   std::map<int64_t, Link> links;  // user -> how their PC reaches this server in LAN Mode; behind the database's lock
 };
 
@@ -96,6 +106,8 @@ inline bool yes(const json& j, const char* k, bool def = false) {
   auto it = j.find(k);
   return it != j.end() && it->is_boolean() ? it->get<bool>() : def;
 }
+// On a server for everyone people have no user name or password, only their PC's certificate. This stands for them instead.
+inline std::string nobody_id() { return "u-" + crypto::random_token(10); }
 // Where a request comes from is on this network (or this PC).
 inline bool from_nearby(const httplib::Request& req) { return is_private_host(plain_ip(req.remote_addr)); }
 inline std::string size_text(int64_t b) { return format_bytes(static_cast<uint64_t>(std::max<int64_t>(0, b))); }

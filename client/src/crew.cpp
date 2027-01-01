@@ -71,8 +71,10 @@ CrewData fetch_crew() {
   CrewData d;
   ServerApi api;
   std::string err;
-  if (!load_server_state().configured) return d;
+  const auto here = load_server_state();
+  if (!here.configured) return d;
   d.configured = true;
+  d.cloud = d.can_leave = here.only_cert;
   if (!api.open(&err)) { d.error = err; return d; }
   d.me = d.name = api.username();
   if (!api.has_credentials()) return d;
@@ -91,6 +93,10 @@ CrewData fetch_crew() {
   d.is_admin = jbool(mj, "is_admin");
   d.must_change_password = jbool(mj, "must_change_password");
   d.invite = jstr(mj, "invite");
+  d.leads = jbool(mj, "leads");
+  d.can_leave = jbool(mj, "can_leave");
+  d.cloud = jbool(mj, "cloud");
+  d.can_export = jbool(mj, "can_export");
   d.cap_bytes = jint(mj, "weekly_cap_bytes");
   d.used_bytes = jint(mj, "used_bytes");
   d.group = jstr(mj, "group");

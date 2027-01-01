@@ -50,6 +50,7 @@ class CrewView {
   void redraw() { if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE); }
   // Screenshots: a screen that otherwise takes clicking to get to.
   void demo_connect(const JoinInfo* info);                    // null = the first Connect screen
+  bool open_key(const std::string& file_text);                 // a file saved on your other PC; false: it isn't one
   void demo_again(const std::string& check);                  // signing in on another PC: the form, or waiting for the yes
   void demo_ask(const std::string& username) { ask_about(username); }
   void demo_tick(std::set<std::string> ids) { ticked_ = std::move(ids); redraw(); }
@@ -185,6 +186,10 @@ class CrewView {
   enum class Join { Choose, Form } join_ = Join::Choose;
   Invite invite_;
   JoinInfo info_;
+  void knock(const Invite& inv);                       // ask the server behind a line what it is, then show its form
+  void save_key(const std::string& pin);               // the file for your other PCs
+  bool exporting_ = false;                             // choosing its PIN
+  void leader_menu(const CrewMember& m);               // what a crew's leader can do about someone
   bool busy_ = false, replacing_ = false;
   bool again_ = false;                // not new: signing in on another PC of yours
   JoinDoor::Ticket ticket_;           // that PC waits for a yes, empty = it doesn't

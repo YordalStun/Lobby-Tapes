@@ -15,6 +15,7 @@ std::string sha256_hex(const std::string& data);  // small letters
 
 // What the client knows about its Crew Clips server.
 struct ServerState {
+  bool only_cert = false;     // signs in with its certificate alone (a server for everyone)
   bool configured = false;
   std::string url;           // https://host:8443
   std::string username;
@@ -79,12 +80,16 @@ std::string reply_error(const ServerApi::Reply& r);
 // Joining with the one-line invite. Nothing about you is sent until the
 // server has shown it's the one the invite was made by.
 struct JoinInfo {
-  std::string kind;      // crew: join as someone new | setup: be the owner | device: another PC of yours
+  std::string kind;      // crew: join as someone new | setup: be the owner | device: another PC of yours | cloud: a server where anyone can start a crew
   std::string crew;      // its name ("" when a new server has none yet)
   std::vector<std::string> members;
   int seats_left = 0;
   std::string username, name;  // device: whose PC this will be
   int server_build = 0;
+  bool only_cert = false;                    // no user name or password there: this PC's certificate is enough
+  bool pin = false;                          // device: a file from your other PC, which asks for its PIN
+  bool open = true;                          // cloud: new crews can be started
+  int places = 0, days = 0, space_gb = 0;    // cloud: what a crew gets there
 };
 struct JoinForm { std::string username, display_name, password, crew_name; };
 class JoinDoor {
@@ -108,6 +113,7 @@ class JoinDoor {
   Invite inv_;
   std::optional<LanRoute> near_;  // it was found on this network instead
   std::string ca_pem_;
+  JoinInfo cloud_;                // what the server said about itself
 };
 
 }  // namespace gl

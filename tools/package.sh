@@ -80,6 +80,7 @@ if [ "$PLATFORM" = "win64" ]; then
   cp "$ROOT"/third_party/ffmpeg-win64/bin/{ffmpeg,ffprobe}.exe "$ROOT"/third_party/ffmpeg-win64/bin/*.dll "$D/"
   cp "$ROOT"/third_party/ffmpeg-win64/LICENSE-*.txt "$D/licenses/"
   cp "$ROOT/docs/SERVER.md" "$D/README.md" 2>/dev/null || true
+  cp "$ROOT/docs/CLOUD.md" "$D/CLOUD.md" 2>/dev/null || true
   echo "$STAMP" > "$D/BUILD.txt"
   check_deps "$D"
   (cd "$OUT" && zip -qr "LobbyTapesServer-$LABEL-win64.zip" "LobbyTapesServer-$LABEL-win64")
@@ -89,6 +90,7 @@ else
   D="$OUT/LobbyTapesServer-$LABEL-$PLATFORM"; rm -rf "$D"; mkdir -p "$D"
   cp "$BUILD/server/gl_server" "$D/"
   cp "$ROOT/docs/SERVER.md" "$D/README.md" 2>/dev/null || true
+  cp "$ROOT/docs/CLOUD.md" "$D/CLOUD.md" 2>/dev/null || true
   echo "$STAMP" > "$D/BUILD.txt"
   (cd "$OUT" && tar czf "LobbyTapesServer-$LABEL-$PLATFORM.tar.gz" "LobbyTapesServer-$LABEL-$PLATFORM")
 fi

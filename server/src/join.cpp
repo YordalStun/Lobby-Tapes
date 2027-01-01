@@ -29,7 +29,7 @@ void FriendServer::join_routes() {
   // Runs before any of a request's body is read.
   http.set_pre_routing_handler([this](const httplib::Request& req, httplib::Response& res) {
     using H = httplib::Server::HandlerResponse;
-    const bool join = req.path == "/join" || req.path == "/join/lookup" || req.path == "/join/hello" || req.path == "/join/again" || req.path == "/join/wait";
+    const bool join = req.path == "/join" || req.path == "/join/lookup" || req.path == "/join/hello" || req.path == "/join/again" || req.path == "/join/crew" || req.path == "/join/wait";
     if (join) {
       const auto len = req.get_header_value_u64("Content-Length");
       if (req.method == "GET" || (req.method == "POST" && req.has_header("Content-Length") && !req.has_header("Transfer-Encoding") && len <= kMaxJoinBody)) return H::Unhandled;
@@ -42,11 +42,18 @@ void FriendServer::join_routes() {
       error(res, 401, "this PC isn't part of the crew yet", "no_certificate");
       return H::Handled;
     }
+    // Only parts of videos are large.
+    if (req.method != "PUT" && req.get_header_value_u64("Content-Length") > 2 * 1024 * 1024) {
+      res.set_header("Connection", "close");
+      error(res, 413, "bad request");
+      return H::Handled;
+    }
     return H::Unhandled;
   });
 
   http.Get("/join/hello", [this](const httplib::Request&, httplib::Response& res) {
-    reply(res, 200, {{"ca_pem", impl_->ca.cert_pem}, {"server", build_to_json(this_build())}});
+    reply(res, 200, {{"ca_pem", impl_->ca.cert_pem}, {"server", build_to_json(this_build())}, {"open_crews", settings().cloud && settings().open_crews}, {"cloud", settings().cloud},
+                     {"places", settings().max_members}, {"retention_days", settings().retention_days}, {"crew_space_gb", settings().crew_space / GB}});
   });
 
   struct Found { std::string kind; int64_t user_id = 0, group_id = 0; std::string group; };
@@ -62,7 +69,7 @@ void FriendServer::join_routes() {
                     "LEFT JOIN groups g ON g.id=u.group_id WHERE c.code_hash=? AND c.expires_ms>?");
     c.bind(1, crypto::sha256_hex(code)).bind(2, now_ms());
     if (!c.step()) return std::nullopt;
-    if (c.str(0) == "setup" && has_owner()) return std::nullopt;
+    if (c.str(0) == "setup" && (has_owner() || settings().cloud)) return std::nullopt;
     return Found{c.str(0), c.i64(1), c.i64(2), c.str(3)};
   };
   auto seats_left = [this, &d](int64_t gid) -> int64_t {
@@ -71,7 +78,10 @@ void FriendServer::join_routes() {
     Stmt n(d.raw(), "SELECT COUNT(*) FROM users WHERE group_id=?");
     n.bind(1, gid);
     n.step();
-    const int64_t by_seat = set.max_members - n.i64(0);
+    const auto rules = crew_rules(gid);
+    if (rules.blocked) return 0;
+    const int64_t by_seat = places(rules) - n.i64(0);
+    if (set.cloud) return std::max<int64_t>(0, by_seat);  // the crew's space is shared, however many there are
     const int64_t room = set.multicam_share() - caps_total();
     // A smaller share than usual is still worth joining for, down to 1 GB.
     const int64_t by_room = room < std::min<int64_t>(GB, set.member_cap) ? 0 : std::max<int64_t>(1, room / std::max<int64_t>(1, set.member_cap));
@@ -84,7 +94,8 @@ void FriendServer::join_routes() {
     auto b = body_json(req);
     auto f = b ? find(text(*b, "code", 40)) : std::nullopt;
     if (!f) { note_failure(src); return error(res, 404, kWrongCode, "wrong_code"); }
-    json out = {{"kind", f->kind}, {"server", build_to_json(this_build())}};
+    const bool file = f->kind == "export";  // what somebody took along from their other PC
+    json out = {{"kind", file ? "device" : f->kind}, {"pin", file && settings().cloud}, {"certificate_only", settings().cloud}, {"server", build_to_json(this_build())}};
     std::lock_guard lk(d.mutex());
     if (f->kind == "crew") {
       json names = json::array();
@@ -94,7 +105,7 @@ void FriendServer::join_routes() {
       out["crew"] = f->group;
       out["members"] = names;
       out["seats_left"] = seats_left(f->group_id);
-    } else if (f->kind == "device") {
+    } else if (f->kind == "device" || file) {
       Stmt s(d.raw(), "SELECT username,display_name FROM users WHERE id=?");
       s.bind(1, f->user_id);
       if (!s.step()) return error(res, 404, kWrongCode, "wrong_code");
@@ -114,6 +125,7 @@ void FriendServer::join_routes() {
     if (locked_out(src)) return error(res, 429, kLocked, "locked");
     auto b = body_json(req);
     auto f = b ? find(text(*b, "code", 40)) : std::nullopt;
+    if (settings().cloud) return error(res, 409, "there are no passwords here. On a PC that's in, open Crew, You, Add another PC, and paste that line here", "certificate_only");
     if (!f || f->kind != "crew") { note_failure(src); return error(res, 404, kWrongCode, "wrong_code"); }
     const std::string who = trim(text(*b, "username", 80));
     Impl::Arrival a;
@@ -168,16 +180,47 @@ void FriendServer::join_routes() {
     reply(res, 201, {{"username", a.username}, {"crew", a.crew}, {"setup_file", json::parse(nu->setup_json)}});
   });
 
+  // A crew of your own, on a server for everyone.
+  http.Post("/join/crew", [this](const httplib::Request& req, httplib::Response& res) {
+    const std::string src = "join:" + req.remote_addr, ip = Gate::address(plain_ip(req.remote_addr));
+    if (const auto set = settings(); !set.cloud || !set.open_crews) return error(res, 403, set.cloud ? "no new crews can be started right now" : "this server only takes people with an invite", "closed");
+    if (locked_out(src)) return error(res, 429, kLocked, "locked");
+    auto recent = [&](std::vector<int64_t>& v, int64_t ms) { std::erase_if(v, [&](int64_t t) { return t < now_ms() - ms; }); return v.size(); };
+    {
+      std::lock_guard lk(impl_->start_mu);
+      if (impl_->starts.size() > 20'000) impl_->starts.clear();  // somebody with a lot of addresses; the day's limit still holds
+      auto& s = impl_->starts[ip];
+      if (recent(s.made, 24 * 3600'000LL) >= 3) return error(res, 429, "a few crews were started from here today already. Try again tomorrow", "too_many");
+      if (recent(s.tried, 3600'000LL) >= 20) return error(res, 429, "too many tries. Wait an hour and try again", "too_many");
+      s.tried.push_back(now_ms());
+    }
+    auto b = body_json(req);
+    if (!b) return error(res, 400, "bad request");
+    std::string why, err;
+    auto nu = start_crew(text(*b, "crew_name", 80), text(*b, "display_name", 200), &why, &err);
+    if (!nu) return error(res, why == "full" || why == "too_many" ? 429 : why.ends_with("_taken") ? 409 : 400, err, why.c_str());
+    {
+      std::lock_guard lk(impl_->start_mu);
+      impl_->starts[ip].made.push_back(now_ms());
+    }
+    clear_failures(src);
+    changed();
+    reply(res, 201, {{"username", nu->username}, {"crew", trim(text(*b, "crew_name", 80))}, {"owner", true}, {"certificate_only", true}, {"setup_file", json::parse(nu->setup_json)}});
+  });
+
   http.Post("/join", [this, &d, find, seats_left](const httplib::Request& req, httplib::Response& res) {
     const std::string src = "join:" + req.remote_addr;
     if (locked_out(src)) return error(res, 429, kLocked, "locked");
     auto b = body_json(req);
     auto f = b ? find(text(*b, "code", 40)) : std::nullopt;
     if (!f) { note_failure(src); return error(res, 404, kWrongCode, "wrong_code"); }
+    const bool only_cert = settings().cloud;
     const std::string password = text(*b, "password", 1000);
     std::string err;
 
-    if (f->kind == "device") {
+    if (f->kind == "device" || f->kind == "export") {
+      const bool file = f->kind == "export";
+      const std::string id = crypto::sha256_hex(tidy_code(text(*b, "code", 40)));
       std::string user, hash;
       {
         std::lock_guard lk(d.mutex());
@@ -187,22 +230,38 @@ void FriendServer::join_routes() {
         user = s.str(0);
         hash = s.str(1);
       }
-      if (!crypto::verify_password(password, hash)) { note_failure(src); return error(res, 401, "that password is wrong", "wrong_password"); }
-      if (d.run("DELETE FROM codes WHERE code_hash=?", {crypto::sha256_hex(tidy_code(text(*b, "code", 40)))}) == 0)
+      if (file && only_cert) {
+        // Five wrong PINs in a row and the file is no good any more: whoever found it can't try them all. Counted before it's
+        // looked at, so trying many at once doesn't help either.
+        if (d.run("UPDATE codes SET tries=tries+1 WHERE code_hash=? AND tries<5", {id}) == 0) {
+          d.run("DELETE FROM codes WHERE code_hash=?", {id});
+          return error(res, 404, "that file has stopped working after too many wrong PINs. Save a new one on your other PC", "file_dead");
+        }
+        {
+          std::lock_guard lk(d.mutex());
+          Stmt s(d.raw(), "SELECT pin FROM codes WHERE code_hash=?");
+          s.bind(1, id);
+          hash = s.step() ? s.str(0) : "";
+        }
+        if (hash.empty() || !crypto::verify_password(password, hash)) { note_failure(src); return error(res, 401, "that PIN is wrong", "wrong_password"); }
+        d.run("UPDATE codes SET tries=0 WHERE code_hash=?", {id});
+      }
+      if (!only_cert && !crypto::verify_password(password, hash)) { note_failure(src); return error(res, 401, "that password is wrong", "wrong_password"); }
+      if (!file && d.run("DELETE FROM codes WHERE code_hash=?", {id}) == 0)
         return error(res, 404, kWrongCode, "wrong_code");  // used a moment ago
       auto nu = issue_device(user, &err, user);
       if (!nu) return error(res, 500, err);
       clear_failures(src);
-      return reply(res, 201, {{"username", user}, {"crew", f->group}, {"setup_file", json::parse(nu->setup_json)}});
+      return reply(res, 201, {{"username", user}, {"crew", f->group}, {"certificate_only", only_cert}, {"setup_file", json::parse(nu->setup_json)}});
     }
 
-    const std::string username = trim(text(*b, "username", 80));
+    const std::string username = only_cert ? nobody_id() : trim(text(*b, "username", 80));  // whatever an older app sent isn't kept
     if (!valid_username(username)) return error(res, 400, "user names are 2 to 32 letters, numbers, dots or dashes, without spaces", "bad_username");
     const std::string shown = text(*b, "display_name", 200);
-    const std::string name = tidy_display_name(shown.empty() ? username : shown, &err);
+    const std::string name = tidy_display_name(shown.empty() && !only_cert ? username : shown, &err);
     if (name.empty()) return error(res, 400, err, "bad_name");
-    if (password.size() < 8) return error(res, 400, "use a password of at least 8 characters", "short_password");
-    const std::string hash = crypto::hash_password(password, opt_.pbkdf2_iterations);  // slow on purpose: outside the lock
+    if (!only_cert && password.size() < 8) return error(res, 400, "use a password of at least 8 characters", "short_password");
+    const std::string hash = only_cert ? "" : crypto::hash_password(password, opt_.pbkdf2_iterations);  // slow on purpose: outside the lock
 
     std::string group = f->group;
     const bool owner = f->kind == "setup";
@@ -227,8 +286,7 @@ void FriendServer::join_routes() {
       }
       if (seats_left(gid) <= 0) return error(res, 409, "this crew is full. Ask the owner to make room", "crew_full");
       if (name_taken(gid, name, 0)) return error(res, 409, "someone in the crew already uses that name. Pick another", "name_taken");
-      const auto set = settings();
-      const int64_t cap = std::min(set.member_cap, set.multicam_share() - caps_total());
+      const int64_t cap = new_member_cap();
       d.run("INSERT INTO users(username,display_name,pass_hash,role,is_admin,group_id,weekly_cap_bytes,must_change_password,created_ms) VALUES(?,?,?,?,?,?,?,0,?)",
             {username, name, hash, std::string(owner ? "owner" : "member"), static_cast<int64_t>(owner), gid, cap, now_ms()});
       if (owner) {
@@ -241,7 +299,7 @@ void FriendServer::join_routes() {
     if (!nu) return error(res, 500, err);
     clear_failures(src);
     changed();
-    reply(res, 201, {{"username", username}, {"crew", group}, {"owner", owner}, {"setup_file", json::parse(nu->setup_json)}});
+    reply(res, 201, {{"username", username}, {"crew", group}, {"owner", owner}, {"certificate_only", only_cert}, {"setup_file", json::parse(nu->setup_json)}});
   });
 }
 

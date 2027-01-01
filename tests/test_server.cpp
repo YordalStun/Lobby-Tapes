@@ -14,9 +14,11 @@
 #include "proc.h"
 #include "server.h"
 #include "settings.h"
+#include "vault.h"
 #include <chrono>
 #include <fstream>
 #include <random>
+#include <set>
 #include <thread>
 
 using namespace gl;
@@ -1090,4 +1092,405 @@ TEST("server: who played a match, with score and moments") {
   CHECK_EQ(c.sam->post("/api/requests", {{"owner", "alex"}, {"session_id", "s1"}, {"range_start_ms", 0}, {"range_end_ms", 1800000 * 9}})->status, 400);
   CHECK_EQ(body(c.sam->get("/api/played?from=1000001&to=2000000"))["played"].size(), size_t{0});
   CHECK_EQ(c.sam->get("/api/played?from=x")->status, 400);
+}
+
+// ---------------------------------------------------------------- a server for everyone
+
+namespace {
+struct Cloud {
+  Env e;
+  explicit Cloud(json more = json::object(), std::function<void(Options&)> tweak = {}) : e(std::move(tweak)) {
+    more["cloud"] = true;
+    std::string err;
+    CHECK(e.srv->change_settings(more, &err));
+  }
+  // Someone starts a crew in the app and signs in.
+  std::unique_ptr<Client> start(const std::string& crew, const std::string& name) {
+    Door door(e);
+    auto [st, j] = door.post("/join/crew", {{"crew_name", crew}, {"display_name", name}});
+    CHECK_EQ(st, 201);
+    return in(j);
+  }
+  // The certificate is all it takes: no user name, no password.
+  std::unique_ptr<Client> in(const json& j) {
+    auto kc = unpack(j["setup_file"]);
+    auto c = std::make_unique<Client>(e, &kc);
+    CHECK_EQ(c->login("", "", "pc-" + random_hex(3)), 200);
+    return c;
+  }
+  std::string user(Client& c) { return body(c.get("/api/me"))["username"]; }
+  std::unique_ptr<Client> join(Client& leader, const std::string& name) {
+    Door door(e);
+    auto [st, j] = door.post("/join", {{"code", code_of(body(leader.get("/api/me"))["invite"])}, {"display_name", name}});
+    CHECK_EQ(st, 201);
+    return in(j);
+  }
+  int64_t id(const std::string& crew) {
+    const auto s = e.srv->panel_state();
+    for (auto& c : s["crews"]) if (c["name"] == crew) return c["id"];
+    return 0;
+  }
+};
+std::string on_drive(Env& e, const std::string& id) { return read_file(e.dir / "media" / (id + ".bin")).value_or(""); }
+}  // namespace
+
+TEST("vault: any part of a file can be locked and unlocked by itself") {
+  const fs::path dir = fs::temp_directory_path() / ("gl_vault_" + random_hex(4));
+  fs::create_directories(dir);
+  std::string err;
+  Vault v;
+  CHECK(v.open(dir, true, &err));
+  std::string plain(100'000, '\0');
+  for (size_t i = 0; i < plain.size(); ++i) plain[i] = static_cast<char>(i * 7 + i / 251);
+  const std::string mark = Vault::new_mark();
+  std::string all = plain;
+  CHECK(v.turn(mark, 0, all.data(), all.size()));
+  CHECK(all != plain);
+  std::string parts = plain;
+  for (size_t at = 0, n = 1; at < parts.size(); at += n, n = n * 3 % 7919 + 1) { n = std::min(n, parts.size() - at); CHECK(v.turn(mark, static_cast<int64_t>(at), parts.data() + at, n)); }
+  CHECK(parts == all);
+  std::string middle = all.substr(12'345, 777);
+  CHECK(v.turn(mark, 12'345, middle.data(), middle.size()));
+  CHECK(middle == plain.substr(12'345, 777));
+  std::string other = plain;
+  CHECK(v.turn(Vault::new_mark(), 0, other.data(), other.size()));
+  CHECK(other != all);  // every file has a key of its own
+  // Far into a file, where the counter needs more than four bytes.
+  std::string far_a = plain.substr(0, 100), far_b = far_a;
+  CHECK(v.turn(mark, 1LL << 40, far_a.data(), far_a.size()));
+  CHECK(far_a != all.substr(0, 100));
+  CHECK(v.turn(mark, 1LL << 40, far_a.data(), far_a.size()));
+  CHECK(far_a == far_b);
+  Vault again;
+  CHECK(again.open(dir, false, &err));
+  CHECK(again.turn(mark, 0, all.data(), all.size()));
+  CHECK(all == plain);
+  // Without its key it says so and doesn't quietly make another.
+  fs::remove(dir / "media.key");
+  Vault lost;
+  CHECK(!lost.open(dir, false, &err));
+  CHECK(!fs::exists(dir / "media.key"));
+  atomic_write(dir / "media.key", "key:bm90IGEga2V5");
+  CHECK(!lost.open(dir, true, &err));
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST("cloud: a server is closed to strangers until it's opened") {
+  Crew k;
+  Door door(k.e);
+  CHECK_EQ(door.post("/join/crew", {{"crew_name", "X"}, {"username", "new"}, {"password", "a-long-password"}}).first, 403);
+  CHECK_EQ(door.post("/join/again", {{"code", ""}, {"username", "alex"}, {"password", "alexs-password"}}).first, 404);
+  CHECK(k.e.srv->panel_link().empty());
+  CHECK(!body(door.c.get("/join/hello"))["open_crews"].get<bool>());
+  // What's sent is stored as it is, unless the owner wants it locked.
+  const std::string video(5000, 'v');
+  const auto id = send(*k.alex, {{"kind", "clip"}, {"session_id", "a"}}, video);
+  CHECK(on_drive(k.e, id) == video);
+  CHECK_EQ(k.sam->post("/admin/settings", {{"lock_videos", true}})->status, 200);
+  const auto id2 = send(*k.alex, {{"kind", "clip"}, {"session_id", "b"}}, video);
+  CHECK(on_drive(k.e, id2).size() == video.size() && on_drive(k.e, id2) != video);
+  for (auto& i : {id, id2}) CHECK(k.sam->get("/api/uploads/" + i + "/media")->body == video);
+}
+
+TEST("cloud: anyone starts a crew, and crews never see each other") {
+  Cloud c;
+  Door door(c.e);
+  CHECK(body(door.c.get("/join/hello"))["open_crews"].get<bool>());
+  auto owls = c.start("Owls", "ann"), bats = c.start("Bats", "bob");
+  auto friend_ = c.join(*owls, "cat");
+  const auto me = body(owls->get("/api/me"));
+  CHECK(me["leads"].get<bool>() && !me["is_admin"].get<bool>() && me["cloud"].get<bool>());
+  CHECK(!c.e.srv->has_owner());
+  CHECK_EQ(owls->get("/admin/overview")->status, 403);  // leading a crew isn't running the server
+  CHECK_EQ(owls->post("/admin/settings", {{"media_cap_gb", 9999}})->status, 403);
+
+  auto why = [&](json b) { return door.post("/join/crew", b).second.value("why", ""); };
+  CHECK_EQ(why({{"crew_name", "owls"}, {"display_name", "zed"}}), std::string("crew_taken"));
+  CHECK_EQ(why({{"crew_name", "New"}, {"display_name", " "}}), std::string("bad_name"));
+  CHECK_EQ(why({{"crew_name", ""}, {"display_name", "zed"}}), std::string("bad_crew_name"));
+  CHECK_EQ(c.id("New"), 0);  // nothing left of a try that failed
+
+  const std::string video(70'001, 'q');
+  const auto id = send(*owls, {{"kind", "multicam"}, {"session_id", "s1"}, {"match_key", "m"}, {"game_id", "lol"}}, video);
+  CHECK(on_drive(c.e, id).size() == video.size());
+  CHECK(on_drive(c.e, id).find("qqqq") == std::string::npos);  // unreadable on the drive
+  CHECK(friend_->get("/api/uploads/" + id + "/media")->body == video);
+  friend_->c->set_default_headers({{"Range", "bytes=33333-33399"}});
+  CHECK(friend_->get("/api/uploads/" + id + "/media")->body == video.substr(33333, 67));
+  friend_->c->set_default_headers({});
+  CHECK_EQ(bats->get("/api/uploads/" + id + "/media")->status, 404);
+  CHECK_EQ(body(bats->get("/api/multicam"))["videos"].size(), size_t{0});
+  CHECK_EQ(body(bats->get("/api/group"))["members"].size(), size_t{1});
+  CHECK_EQ(bats->put("/api/uploads/" + id + "?offset=0", "x")->status, 404);
+
+  // The leader looks after their own crew and nobody else's.
+  const std::string cat = "/api/crew/members/" + c.user(*friend_), boss = "/api/crew/members/" + c.user(*owls);
+  CHECK_EQ(bats->post(cat + "/remove", json::object())->status, 404);
+  CHECK_EQ(friend_->post(boss + "/remove", json::object())->status, 403);
+  CHECK_EQ(friend_->post("/api/crew/invite", json::object())->status, 403);
+  const std::string old = code_of(me["invite"]);
+  CHECK_EQ(owls->post("/api/crew/invite", json::object())->status, 200);
+  CHECK_EQ(door.post("/join/lookup", {{"code", old}}).first, 404);
+  // A new PC needs the line and nothing else, once.
+  const json line = {{"code", code_of(body(owls->post(cat + "/new-pc", json::object()))["line"])}};
+  auto [ns, n] = door.post("/join", line);
+  CHECK_EQ(ns, 201);
+  CHECK_EQ(door.post("/join", line).first, 404);
+  CHECK_EQ(c.user(*c.in(n)), c.user(*friend_));
+  CHECK_EQ(owls->post(cat + "/password", json::object())->status, 409);
+  CHECK_EQ(owls->post(cat + "/remove", json::object())->status, 200);
+  CHECK_EQ(friend_->get("/api/me")->status, 401);
+
+  CHECK_EQ(door.post("/join/again", {{"code", code_of(body(bats->get("/api/me"))["invite"])}, {"username", "bob"}, {"password", "x"}}).first, 409);
+  // A certificate from another server's authority gets nowhere, and neither does none at all.
+  Cloud elsewhere;
+  auto stranger = elsewhere.start("Owls", "ann");
+  {
+    Door bare(c.e);
+    CHECK_EQ(bare.c.post("/api/login", {{"username", c.user(*owls)}, {"password", ""}})->status, 401);
+    auto j = door.post("/join/crew", {{"crew_name", "Third"}, {"display_name", "dan"}}).second;
+    auto kc = unpack(j["setup_file"]);
+    Client dan(c.e, &kc);
+    CHECK_EQ(dan.login(c.user(*owls), "", "pc"), 200);
+    CHECK_EQ(body(dan.get("/api/me"))["group"].get<std::string>(), std::string("Third"));  // asking for somebody else's account gives you your own
+  }
+
+  // Leaving takes everything along; the last one out closes the crew.
+  CHECK_EQ(owls->post("/api/leave", json::object())->status, 200);
+  CHECK_EQ(owls->get("/api/me")->status, 401);
+  CHECK(!fs::exists(c.e.dir / "media" / (id + ".bin")));
+  CHECK_EQ(c.id("Owls"), 0);
+  CHECK(c.id("Bats") > 0);
+}
+
+TEST("cloud: closed to new crews, the ones that are here keep their limits and stay locked") {
+  Cloud c;
+  auto ann = c.start("Owls", "ann");
+  CHECK(c.e.srv->change_settings({{"open_crews", false}}, nullptr));
+  Door door(c.e);
+  CHECK_EQ(door.post("/join/crew", {{"crew_name", "Bats"}, {"display_name", "bob"}}).first, 403);
+  c.join(*ann, "cat");
+  const std::string video(5000, 'v');
+  CHECK(on_drive(c.e, send(*ann, {{"kind", "clip"}, {"session_id", "a"}}, video)) != video);
+  CHECK(c.e.srv->panel_state()["crews"][0]["space_bytes"].get<int64_t>() > 0);
+  CHECK(!c.e.srv->panel_link().empty());
+}
+
+TEST("cloud: a file for other PCs opens with its PIN, and five wrong ones end it") {
+  Cloud c;
+  Door door(c.e);
+  auto ann = c.start("Owls", "ann");
+  CHECK_EQ(ann->post("/api/export", {{"pin", "12345"}})->status, 400);
+  auto file = [&](const std::string& pin) { return code_of(body(ann->post("/api/export", {{"pin", pin}}))["line"]); };
+  auto open = [&](const std::string& code, const std::string& pin) { return door.post("/join", {{"code", code}, {"password", pin}}); };
+  const std::string old = file("first-pin"), code = file("blue-42-moon");
+  CHECK_EQ(open(old, "first-pin").first, 404);  // a new file ends the one before
+  auto look = door.post("/join/lookup", {{"code", code}}).second;
+  CHECK(look["kind"] == "device" && look["pin"] == true && look["name"] == "ann");
+  // As many PCs as you have, each with a certificate of its own.
+  CHECK_EQ(open(code, "wrong").first, 401);
+  auto a = open(code, "blue-42-moon"), b = open(code, "blue-42-moon");
+  CHECK_EQ(a.first, 201);
+  CHECK_EQ(b.first, 201);
+  auto pa = c.in(a.second), pb = c.in(b.second);
+  CHECK(c.user(*pa) == c.user(*ann) && c.user(*pb) == c.user(*ann));
+  CHECK_EQ(body(ann->get("/api/me"))["pcs"].size(), size_t{3});
+  CHECK(read_file(c.e.dir / "gamelayers.db")->find("blue-42-moon") == std::string::npos);
+  // Whoever finds the file gets five tries, wherever they try from.
+  c.e.srv->change_settings({{"retention_days", 7}}, nullptr);
+  for (int i = 0; i < 4; ++i) CHECK_EQ(open(code, "guess" + std::to_string(i)).first, 401);
+  {
+    db::Db d((c.e.dir / "gamelayers.db").string());
+    d.run("DELETE FROM lockouts");  // as if from other addresses
+    CHECK_EQ(open(code, "guess5").first, 401);
+    d.run("DELETE FROM lockouts");
+    CHECK_EQ(open(code, "blue-42-moon").first, 404);
+    CHECK_EQ(pa->get("/api/me")->status, 200);  // PCs that are in stay in
+  }
+}
+
+TEST("server: a file for other PCs needs the usual password") {
+  Crew k;
+  Door door(k.e);
+  const json b = {{"code", code_of(body(k.alex->post("/api/export", json::object()))["line"])}, {"password", "alexs-password"}};
+  CHECK_EQ(door.post("/join/lookup", b).second["pin"], false);
+  CHECK_EQ(door.post("/join", {{"code", b["code"]}, {"password", ""}}).first, 401);
+  auto [s1, j] = door.post("/join", b);
+  CHECK_EQ(s1, 201);
+  auto kc = unpack(j["setup_file"]);
+  Client laptop(k.e, &kc);
+  CHECK_EQ(laptop.login("alex", "alexs-password", "pc-9"), 200);
+  CHECK_EQ(k.sam->post("/admin/users/alex/remove", json::object())->status, 200);
+  CHECK_EQ(door.post("/join/lookup", b).first, 404);  // gone with them
+}
+
+TEST("cloud: a lost key stops the server, unless it may go on without those videos") {
+  const fs::path dir = fs::temp_directory_path() / ("gl_key_" + random_hex(4));
+  std::string err, id;
+  CHECK(FriendServer::init(dir, {"localhost"}, 8443, &err).has_value());
+  Options o;
+  o.data_dir = dir;
+  {
+    FriendServer s(o);
+    CHECK(s.open(&err));
+    CHECK(s.create_group("Owls", &err).has_value());
+  }
+  {
+    db::Db d((dir / "gamelayers.db").string());
+    d.run("INSERT INTO users(id,username,pass_hash,group_id,created_ms) VALUES(1,'ann','',1,0)");
+    d.run("INSERT INTO uploads(id,user_id,group_id,session_id,kind,bytes_expected,bytes_received,status,created_ms,mark) VALUES('aa',1,1,'s','clip',4,4,'ready',9e15,'m')");
+    atomic_write(dir / "media" / "aa.bin", "data");
+  }
+  auto open = [&](bool give_up) { o.new_media_key = give_up; FriendServer s(o); return s.open(&err); };
+  CHECK(open(true));
+  CHECK(fs::exists(dir / "media" / "aa.bin"));  // the key works, so nothing is given up
+  fs::remove(dir / "media.key");
+  CHECK(!open(false));
+  CHECK(fs::exists(dir / "media" / "aa.bin"));
+  CHECK(open(true));
+  CHECK(!fs::exists(dir / "media" / "aa.bin"));
+  CHECK(open(false));
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST("cloud: whoever runs the server sees crews and their room, and nobody in them") {
+  Cloud c;
+  auto ann = c.start("Owls", "Annabel Lee"), cat = c.join(*ann, "Catherine");
+  const auto id = send(*ann, {{"kind", "clip"}, {"session_id", "s"}, {"title", "Secret plans"}, {"game", "Chess Royale"}, {"game_id", "chess"}}, std::string(1000, 'x'));
+  CHECK_EQ(cat->post("/api/presence", {{"state", "in_game"}, {"game", "Chess Royale"}, {"client_build", 1}})->status, 200);
+  CHECK_EQ(ann->post("/api/crew/members/" + c.user(*cat) + "/new-pc", json::object())->status, 201);
+  CHECK_EQ(ann->post("/api/requests", {{"owner", c.user(*cat)}, {"kind", "any"}, {"note", "Secret plans"}})->status, 201);
+  const std::string user = c.user(*ann), other = c.user(*cat);
+  CHECK_EQ(cat->post("/api/leave", json::object())->status, 200);
+  const auto state = c.e.srv->panel_state();
+  const std::string seen = state.dump();
+  CHECK(seen.find("Owls") != std::string::npos);
+  for (const auto& t : {std::string("Annabel"), std::string("Catherine"), std::string("Secret"), std::string("Chess"), user, other, id}) CHECK(seen.find(t) == std::string::npos);
+  std::set<std::string> keys;
+  for (auto& [k, v] : state["crews"][0].items()) keys.insert(k);
+  CHECK(keys == (std::set<std::string>{"id", "name", "used_bytes", "space_bytes", "own_space_gb", "own_places", "blocked", "encode"}));
+  // No passwords or chosen user names anywhere, and no Admin for anyone.
+  db::Db d((c.e.dir / "gamelayers.db").string());
+  db::Stmt s(d.raw(), "SELECT COUNT(*) FROM users WHERE pass_hash<>'' OR username NOT LIKE 'u-%' OR is_admin=1");
+  s.step();
+  CHECK_EQ(s.i64(0), 0);
+  CHECK_EQ(ann->get("/admin/users")->status, 403);
+}
+
+TEST("cloud: one address can't start crew after crew, and a full server says so") {
+  Cloud c({{"max_crews", 4}});
+  Door door(c.e);
+  auto make = [&](const std::string& n) { return door.post("/join/crew", {{"crew_name", "Crew " + n}, {"display_name", "user" + n}}); };
+  for (std::string n : {"1", "2", "3"}) CHECK_EQ(make(n).first, 201);
+  CHECK_EQ(make("4").second.value("why", ""), std::string("too_many"));
+  CHECK_EQ(c.e.srv->panel_state()["crews"].size(), size_t{3});
+  Cloud full({{"max_crews", 1}});
+  full.start("One", "ann");
+  Door d2(full.e);
+  CHECK_EQ(d2.post("/join/crew", {{"crew_name", "Two"}, {"display_name", "bob"}}).second.value("why", ""), std::string("full"));
+  // LAN Mode trusts a network; here it can't be switched on.
+  CHECK(full.e.srv->change_settings({{"lan_mode", true}}, nullptr));
+  CHECK(!full.e.srv->settings().lan_mode);
+}
+
+TEST("cloud: a crew fills its own space and never another's") {
+  Cloud c;
+  auto ann = c.start("Owls", "ann"), bob = c.start("Bats", "bob");
+  const int64_t owls = c.id("Owls");
+  std::string err;
+  const std::string mb(1024 * 1024, 'm');
+  const double gb = 1.0 / 1024;
+  CHECK(c.e.srv->set_crew(owls, {{"space_gb", 2.5 * gb}}, &err, "test"));
+  const auto theirs = send(*bob, {{"kind", "clip"}, {"session_id", "b"}}, mb);
+  const auto first = send(*ann, {{"kind", "clip"}, {"session_id", "1"}}, mb), second = send(*ann, {{"kind", "clip"}, {"session_id", "2"}}, mb);
+  const auto third = send(*ann, {{"kind", "multicam"}, {"session_id", "3"}}, mb);
+  CHECK(!fs::exists(c.e.dir / "media" / (first + ".bin")));  // its own oldest made room
+  CHECK(fs::exists(c.e.dir / "media" / (second + ".bin")) && fs::exists(c.e.dir / "media" / (third + ".bin")));
+  CHECK(fs::exists(c.e.dir / "media" / (theirs + ".bin")));
+  CHECK_EQ(ann->post("/api/uploads", {{"kind", "clip"}, {"session_id", "4"}, {"bytes", 3 * mb.size()}})->status, 413);
+  // Promising more than there's room for doesn't work either, before a byte is sent.
+  CHECK_EQ(ann->post("/api/uploads", {{"kind", "clip"}, {"session_id", "5"}, {"bytes", 2 * mb.size()}})->status, 201);
+  CHECK_EQ(ann->post("/api/uploads", {{"kind", "clip"}, {"session_id", "6"}, {"bytes", mb.size()}})->status, 507);
+
+  // Places, pausing, and the crew as a whole.
+  CHECK(c.e.srv->set_crew(owls, {{"places", 1}}, &err, "test"));
+  Door door(c.e);
+  const std::string code = code_of(body(ann->get("/api/me"))["invite"]);
+  CHECK_EQ(door.post("/join", {{"code", code}, {"display_name", "cat"}}).second.value("why", ""), std::string("crew_full"));
+  CHECK(c.e.srv->set_crew(owls, {{"blocked", true}}, &err, "test"));
+  CHECK_EQ(ann->get("/api/multicam")->status, 403);
+  CHECK_EQ(bob->get("/api/multicam")->status, 200);
+  CHECK(c.e.srv->set_crew(owls, {{"blocked", false}}, &err, "test"));
+  CHECK_EQ(ann->get("/api/multicam")->status, 200);
+  CHECK(!c.e.srv->set_crew(owls, {{"places", 51}}, &err, "test"));
+  CHECK(!c.e.srv->set_crew(owls, {{"name", "Bats"}}, &err, "test"));
+  CHECK(c.e.srv->remove_crew(owls, &err, "test"));
+  CHECK_EQ(ann->get("/api/me")->status, 401);
+  CHECK(fs::exists(c.e.dir / "media" / (theirs + ".bin")));
+  CHECK_EQ(c.e.srv->panel_state()["crews"].size(), size_t{1});
+}
+
+TEST("cloud: each crew's videos are made smaller its own way, and stay locked") {
+  Tools t;
+  if (!t.ready()) return;
+  Cloud c({{"encode_on", true}, {"encode_start", "00:00"}, {"encode_end", "00:00"}, {"encode_codec", "h264"}, {"encode_height", 360}});
+  auto ann = c.start("Own", "ann"), bob = c.start("Off", "bob"), cat = c.start("Usual", "cat");
+  std::string err;
+  CHECK(c.e.srv->set_crew(c.id("Own"), {{"encode", {{"how", "own"}, {"encode_codec", "h264"}, {"encode_height", 240}, {"encode_quality", "small"}}}}, &err, "test"));
+  CHECK(c.e.srv->set_crew(c.id("Off"), {{"encode", {{"how", "off"}}}}, &err, "test"));
+  CHECK(!c.e.srv->set_crew(c.id("Off"), {{"encode", {{"how", "own"}, {"encode_codec", "mp3"}}}}, &err, "test"));
+  const fs::path clip = c.e.dir / "clip.mp4";
+  CHECK_EQ(run_program({t.ffmpeg(), "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "6M",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", clip.string()}, 60'000).code, 0);
+  const auto video = *read_file(clip);
+  const json meta = {{"kind", "multicam"}, {"session_id", "s"}, {"duration_ms", 3000}};
+  const auto a = send(*ann, meta, video), b = send(*bob, meta, video), d = send(*cat, meta, video);
+  auto smaller = [](Client& who) { auto v = body(who.get("/api/multicam"))["videos"]; return v.size() == 1 && v[0]["smaller"].get<bool>(); };
+  for (int i = 0; i < 600 && !(smaller(*ann) && smaller(*cat)); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(smaller(*ann) && smaller(*cat) && !smaller(*bob));
+  auto height = [&](Client& who, const std::string& id) {
+    atomic_write(clip, who.get("/api/uploads/" + id + "/media")->body);
+    auto m = t.probe(clip);
+    return m ? m->height : 0;
+  };
+  CHECK_EQ(height(*ann, a), 240);
+  CHECK_EQ(height(*bob, b), 720);
+  CHECK_EQ(height(*cat, d), 360);
+  for (auto& id : {a, b, d}) CHECK(on_drive(c.e, id).find("ftyp") == std::string::npos);  // no readable video on the drive
+  for (int i = 0; i < 50 && !fs::is_empty(c.e.dir / "encoding"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(fs::is_empty(c.e.dir / "encoding"));  // and no open copy left behind
+}
+
+TEST("cloud: the panel opens with its own key, from this machine, and nothing else") {
+  Cloud c;
+  auto ann = c.start("Owls", "ann");
+  const std::string link = c.e.srv->panel_link();
+  const auto at = link.find("/#");
+  CHECK(at != std::string::npos);
+  const std::string base = link.substr(0, at), key = link.substr(at + 2);
+  httplib::Client p(base);
+  CHECK_EQ(p.Get("/")->status, 200);
+  CHECK(p.Get("/")->body.find(key) == std::string::npos);
+  CHECK_EQ(p.Get("/api/state")->status, 401);
+  CHECK_EQ(p.Post("/api/settings", R"({"media_cap_gb":100})", "application/json")->status, 401);
+  CHECK_EQ(p.Get("/api/state", {{"X-Panel-Key", key + "0"}})->status, 401);
+  CHECK_EQ(p.Get("/api/state", {{"X-Panel-Key", key}, {"Host", "evil.example"}})->status, 403);  // a page elsewhere, through the browser
+  const httplib::Headers h{{"X-Panel-Key", key}};
+  const auto s = json::parse(p.Get("/api/state", h)->body);
+  CHECK_EQ(s["crews"][0]["name"].get<std::string>(), std::string("Owls"));
+  CHECK_EQ(p.Post("/api/settings", h, R"({"media_cap_gb":123,"crew_space_gb":7})", "application/json")->status, 200);
+  CHECK_EQ(c.e.srv->settings().media_cap, 123LL * 1024 * 1024 * 1024);
+  CHECK_EQ(p.Post("/api/settings", h, R"({"media_cap_gb":1})", "application/json")->status, 400);
+  const std::string crew = "/api/crews/" + std::to_string(c.id("Owls"));
+  CHECK_EQ(p.Post(crew, h, R"({"space_gb":3,"places":2,"encode":{"how":"off"}})", "application/json")->status, 200);
+  const auto owls = c.e.srv->panel_state()["crews"][0];
+  CHECK(owls["own_places"] == 2 && owls["encode"]["how"] == "off" && owls["space_bytes"] == 3LL * 1024 * 1024 * 1024);
+  CHECK_EQ(p.Post(crew + "/remove", h, "{}", "application/json")->status, 200);
+  CHECK_EQ(ann->get("/api/me")->status, 401);
+  CHECK_EQ(c.e.srv->panel_state()["crews"].size(), size_t{0});
+  // The key isn't good for the real door, and the panel isn't there.
+  Door door(c.e);
+  CHECK_EQ(door.c.get("/api/state")->status, 401);
 }
