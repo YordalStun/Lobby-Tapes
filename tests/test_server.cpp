@@ -1444,17 +1444,29 @@ TEST("cloud: each crew's videos are made smaller its own way, and stay locked") 
   CHECK(c.e.srv->set_crew(c.id("Off"), {{"encode", {{"how", "off"}}}}, &err, "test"));
   CHECK(!c.e.srv->set_crew(c.id("Off"), {{"encode", {{"how", "own"}, {"encode_codec", "mp3"}}}}, &err, "test"));
   const fs::path clip = c.e.dir / "clip.mp4";
-  // Made with what the ffmpeg that comes with the server has: no test pictures of its own, and AV1 on any machine.
+  // Made with what there is: x264 on Linux. The ffmpeg that comes with the server on Windows has H.266, which it can also open
+  // without a graphics card.
   const fs::path raw = c.e.dir / "picture.yuv";
   CHECK(write_test_picture(raw));
-  CHECK_EQ(run_program({t.ffmpeg(), "-y", "-nostdin", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "1280x720", "-r", "30", "-stream_loop", "2", "-i", raw.string(), "-c:v", "libsvtav1", "-preset", "12", "-crf", "15",
-                        clip.string()}, 60'000).code, 0);
+  const bool x264 = run_program({t.ffmpeg(), "-hide_banner", "-encoders"}).out.find(" libx264 ") != std::string::npos;
+  std::vector<std::string> make{t.ffmpeg(), "-y", "-nostdin", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "1280x720", "-r", "30", "-i", raw.string()};
+  if (x264) make.insert(make.end(), {"-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p"});
+  else make.insert(make.end(), {"-c:v", "libvvenc", "-preset", "faster", "-qp", "18", "-pix_fmt", "yuv420p10le"});
+  make.push_back(clip.string());
+  const auto made = run_program(make, 60'000);
+  CHECK_EQ(made.code, 0);
+  if (made.code != 0) std::printf("    %s\n", made.err.c_str());
   const auto video = *read_file(clip);
-  const json meta = {{"kind", "multicam"}, {"session_id", "s"}, {"duration_ms", 2400}};
+  const json meta = {{"kind", "multicam"}, {"session_id", "s"}, {"duration_ms", 800}};
   const auto a = send(*ann, meta, video), b = send(*bob, meta, video), d = send(*cat, meta, video);
   auto smaller = [](Client& who) { auto v = body(who.get("/api/multicam"))["videos"]; return v.size() == 1 && v[0]["smaller"].get<bool>(); };
   for (int i = 0; i < 600 && !(smaller(*ann) && smaller(*cat)); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
   CHECK(smaller(*ann) && smaller(*cat) && !smaller(*bob));
+  {
+    db::Db d((c.e.dir / "gamelayers.db").string());
+    db::Stmt s(d.raw(), "SELECT encode_state,encode_note FROM uploads WHERE encode_state NOT IN ('','done')");
+    while (s.step()) std::printf("    %s: %s\n", s.str(0).c_str(), s.str(1).c_str());
+  }
   auto height = [&](Client& who, const std::string& id) {
     atomic_write(clip, who.get("/api/uploads/" + id + "/media")->body);
     auto m = t.probe(clip);

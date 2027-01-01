@@ -27,8 +27,14 @@ double ratio(const std::string& s) {  // "60000/1001"
   } catch (...) { return 0; }
 }
 std::string last_line(const std::string& s) {
-  auto nl = s.find_last_of('\n');
-  return nl == std::string::npos ? s : s.substr(nl + 1);
+  std::string out;
+  for (size_t a = 0; a < s.size();) {
+    const size_t b = std::min(s.find('\n', a), s.size());
+    const std::string l = trim(s.substr(a, b - a));
+    if (!l.empty() && !l.starts_with("Svt[info]")) out = l;  // the AV1 encoder talks about itself; that's never why
+    a = b + 1;
+  }
+  return out;
 }
 }  // namespace
 
