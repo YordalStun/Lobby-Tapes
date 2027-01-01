@@ -49,6 +49,24 @@ big drive. Don't use `Program Files`.
 
 Before the line is in the app you can try the cloud yourself: paste that line in **Crew**, where an invite goes.
 
+## First: how does the rented server hold back?
+
+The cores of a cheap server are shared with other customers. Before anybody uses it, let it work for a day:
+
+```
+C:\LobbyTapes\cloud\gl_server.exe --load-test 24 --data D:\cloud
+```
+
+Leave the window open; closing the remote desktop window is fine, signing out isn't. Ask the provider first whether a day of
+full load is allowed. Don't run anything else meanwhile. Ctrl+C ends it early and keeps what it knows. At the end it says, and
+shows in `D:\cloud\load-test\report.html`:
+
+- whether it slows down after working hard, after how long, how much, and how long it needs to come back
+- whether its cores are whole cores, and whether there's a limit on all of them together
+- whether the host takes the processor away in the middle of work
+- whether it's slower at some times of the day
+- how much it can do all day without being held back, and how many hours of games that is in a night
+
 ## The panel
 
 On the server, while it runs:

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Server load test</title>
+<style>
+:root{--night:#0d0b1c;--panel:#15122b;--line:#2b2649;--text:#eceaf6;--muted:#a5a0c0;--series:#22a7c4;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--night);color:var(--text);font:15px/1.55 "Segoe UI",system-ui,sans-serif}main{max-width:980px;margin:0 auto;padding:36px 22px 70px}
+h1{font-size:27px;margin:0 0 4px;letter-spacing:-.01em}h2{font-size:17px;margin:38px 0 4px}.sub{color:var(--muted);margin:0 0 20px}
+.rows{background:var(--panel);border:1px solid var(--line);border-radius:12px}.row{display:grid;grid-template-columns:104px 1fr;gap:18px;padding:15px 20px;border-top:1px solid var(--line)}.row:first-child{border-top:0}.row b{display:block}.row p{margin:2px 0 0;color:var(--muted);max-width:72ch}
+.mark{font-size:13px;padding-top:2px}.mark.bad{color:#f5b849}.mark.ok{color:#6fd99a}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px 8px;position:relative}svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--muted);font:12px "Segoe UI",system-ui,sans-serif}
+.tip{position:absolute;pointer-events:none;background:var(--text);color:#17132e;border-radius:7px;padding:5px 10px;font-size:13px;white-space:nowrap;opacity:0;transform:translate(-50%,-120%)}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}th{font-weight:400;color:var(--muted);font-size:13px;text-align:left}th,td{padding:9px 20px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}thead th{border-top:0}
+@media(max-width:600px){.row{grid-template-columns:1fr;gap:2px}}
+</style></head><body><main><h1>How this server holds back</h1><p class="sub" id="sub"></p><div class="rows" id="found"></div><div id="charts"></div><h2>While it was fresh</h2><p class="sub">More in samples.csv, next to this page.</p><div class="rows wrap"><table id="fresh"></table></div></main>
+<script>
+"use strict";
+const D=/*DATA*/null,esc=t=>String(t).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";"),$=s=>document.querySelector(s);
+const dur=s=>s<90?Math.round(s)+" s":s<5400?Math.round(s/60)+" min":(s/3600).toFixed(1)+" h";
+$("#sub").textContent=`${D.cores} core${D.cores===1?"":"s"}, tested for ${dur(D.ran_s)}${D.ran_s<D.planned_s*.98?" of "+dur(D.planned_s)+", so some answers are missing":""}.`;
+$("#found").innerHTML=D.found.map(f=>`<div class="row"><span class="mark ${f.bad?"bad":"ok"}">${f.bad?"\u25B2 Holds back":"\u2713 Fine"}</span><div><b>${esc(f.title)}</b><p>${esc(f.text)}</p></div></div>`).join("")||'<div class="row"><span></span><p>Too early to say.</p></div>';
+const R=D.rows.map(r=>({s:r[0],ms:r[1],phase:r[2],what:r[3],th:r[4],v:r[5],pause:r[6],worst:r[7]})),all=R.filter(r=>r.phase==="cores").sort((a,b)=>b.th-a.th)[0];
+function line(title,sub,rows,val,fmt,label){if(rows.length<3)return;const W=920,H=250,l=52,b=30,t=14,x0=rows[0].s,x1=rows.at(-1).s,top=Math.max(...rows.map(val))*1.08||1;
+ const X=s=>l+(s-x0)/(x1-x0||1)*(W-l-8),Y=v=>t+(1-v/top)*(H-t-b);const raw=top/4,m=10**Math.floor(Math.log10(raw)),step=[1,2,2.5,5,10].map(k=>k*m).find(k=>k>=raw);
+ let g="";for(let v=0;v<=top;v+=step)g+=`<line x1="${l}" x2="${W-8}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2b2649"/><text x="${l-8}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`;
+ for(let i=0;i<=5;i++){const s=x0+(x1-x0)*i/5;g+=`<text x="${X(s)}" y="${H-8}" text-anchor="${i===0?"start":i===5?"end":"middle"}">${label(rows,s,x0)}</text>`}
+ const box=document.createElement("div");box.innerHTML=`<h2>${title}</h2><p class="sub">${sub}</p><figure><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">${g}<polyline fill="none" stroke="#22a7c4" stroke-width="2" stroke-linejoin="round" points="${rows.map(r=>X(r.s).toFixed(1)+","+Y(val(r)).toFixed(1)).join(" ")}"/><line class="c" y1="${t}" y2="${H-b}" stroke="#a5a0c0" opacity="0"/><circle class="d" r="5" fill="#22a7c4" stroke="#15122b" stroke-width="2" opacity="0"/></svg><div class="tip"></div></figure>`;
+ $("#charts").append(box);const svg=box.querySelector("svg"),tip=box.querySelector(".tip"),c=box.querySelector(".c"),d=box.querySelector(".d");
+ svg.onpointermove=e=>{const q=svg.getBoundingClientRect(),px=(e.clientX-q.left)/q.width*W;const r=rows.reduce((a,z)=>Math.abs(X(z.s)-px)<Math.abs(X(a.s)-px)?z:a);const x=X(r.s),y=Y(val(r));c.setAttribute("x1",x);c.setAttribute("x2",x);c.setAttribute("opacity",.6);d.setAttribute("cx",x);d.setAttribute("cy",y);d.setAttribute("opacity",1);
+  tip.textContent=fmt(val(r),1)+", "+new Date(r.ms).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+(r.what.includes("%")?", working "+r.what:"");tip.style.opacity=1;tip.style.left=Math.min(Math.max(70,x/W*q.width+16),q.width-60)+"px";tip.style.top=y/H*q.height+14+"px"};
+ svg.onpointerleave=()=>{tip.style.opacity=0;c.setAttribute("opacity",0);d.setAttribute("opacity",0)}}
+const since=(r,s,x0)=>s===x0?"start":dur(s-x0),clock=(r,s)=>new Date(r.reduce((a,z)=>Math.abs(z.s-s)<Math.abs(a.s-s)?z:a).ms).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),pct=v=>Math.round(v*100)+"%",rel=r=>all?r.v/all.v:0;
+const hold=R.filter(r=>r.phase==="hold"),video=hold.length&&hold[0].what==="h264";
+line("Working as hard as it can",video?"Encoding speed in H.264. 1x means an hour of video takes an hour. A drop that stays is the host holding back.":"Speed compared with the start.",hold,video?r=>r.v:rel,video?(v,l)=>(+v.toFixed(l?2:1))+"x":pct,since);
+line("Coming back","Speed of a short job while it rests, compared with the start.",R.filter(r=>["after","rest"].includes(r.phase)),rel,pct,since);
+line("Working part of the time","A quarter, half and then three quarters. Speed while it works, compared with the start.",R.filter(r=>r.phase==="part"),rel,pct,since);
+line("Through the day","The same short job every few minutes, compared with the start. Dips are other customers on the same machine.",R.filter(r=>r.phase==="watch"),rel,pct,clock);
+const one=R.find(r=>r.phase==="cores"&&r.th===1);
+$("#fresh").innerHTML="<thead><tr><th>Test</th><th>Result</th><th>Stood still</th><th>Longest stop</th></tr></thead><tbody>"+R.filter(r=>["cores","disk","codec"].includes(r.phase)).map(r=>`<tr><td>${r.phase==="cores"?r.what:r.phase==="disk"?"Writing to the drive":{h264:"H.264",hevc:"H.265",av1:"AV1"}[r.what]+" encoding"}</td><td>${r.phase==="cores"?(r.v/one.v).toFixed(2)+" cores of work":r.phase==="disk"?Math.round(r.v)+" MB/s":r.v.toFixed(2)+"x"}</td><td>${r.phase==="cores"?(r.pause*100).toFixed(1)+"%":""}</td><td>${r.phase==="cores"?r.worst+" ms":""}</td></tr>`).join("")+"</tbody>";
+</script></body></html>

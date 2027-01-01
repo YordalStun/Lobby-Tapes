@@ -493,6 +493,9 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\LobbyTapes\logs\server-test.log" -ErrorAction SilentlyContinue
           Get-ChildItem "$c\logs" -Filter *.log | Get-Content -Tail 40 -ErrorAction SilentlyContinue
           $key = Get-Content "$c\media.key" -Raw
+          ./server/gl_server.exe --load-test 0.015 --data "$env:RUNNER_TEMP\gls4" | Out-Host
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\gls4\load-test\report.html")) { throw "the load test made no report" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\gls4\load-test\samples.csv" -Pattern ",hold,h264," -Quiet)) { throw "the load test did not encode" }
           Stop-Process -Id $cloud.Id -ErrorAction SilentlyContinue
           if ($e.ExitCode -ne 0) { throw "cloud test failed with exit code $($e.ExitCode)" }
           if (-not $key.StartsWith("machine:")) { throw "the key for videos isn't locked to this machine" }

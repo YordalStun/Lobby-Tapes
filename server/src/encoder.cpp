@@ -347,6 +347,26 @@ void Encoder::encode(const EncodeHost::Job& job, const EncodeTarget& t) {
   fs::remove(out, ec);
 }
 
+constexpr int kPictureFrames = 24;
+bool write_test_picture(const fs::path& file) {
+  constexpr int W = 1280, H = 720, N = kPictureFrames;
+  std::ofstream f(file, std::ios::binary | std::ios::trunc);
+  std::string y(static_cast<size_t>(W) * H, '\0'), uv(static_cast<size_t>(W) * H / 2, '\x80');
+  uint32_t rnd = 1;
+  for (int n = 0; n < N; ++n) {
+    for (int r = 0; r < H; ++r)
+      for (int c = 0; c < W; ++c) {
+        const int block = (((c + n * 9) / 48) * 37 + ((r + n * 4) / 48) * 71) & 127;
+        rnd = rnd * 1664525u + 1013904223u;
+        y[static_cast<size_t>(r) * W + static_cast<size_t>(c)] = static_cast<char>(40 + block + ((c + r + n) & 31) + static_cast<int>(rnd >> 29));
+      }
+    f.write(y.data(), static_cast<std::streamsize>(y.size()));
+    f.write(uv.data(), static_cast<std::streamsize>(uv.size()));
+  }
+  f.close();
+  return !f.fail();
+}
+
 // Times a few seconds of moving picture with each codec, so the owner sees
 // what this machine manages before choosing.
 json Encoder::run_test() {
@@ -357,23 +377,8 @@ json Encoder::run_test() {
   std::error_code ec;
   fs::create_directories(work_, ec);
   const fs::path raw = work_ / "speed-test.yuv", out = work_ / "speed-test.mp4";
-  constexpr int W = 1280, H = 720, N = 24, LOOPS = 4, FPS = 60;
-  {
-    std::ofstream f(raw, std::ios::binary | std::ios::trunc);
-    std::string y(static_cast<size_t>(W) * H, '\0'), uv(static_cast<size_t>(W) * H / 2, '\x80');
-    uint32_t rnd = 1;
-    for (int n = 0; n < N; ++n) {
-      for (int r = 0; r < H; ++r)
-        for (int c = 0; c < W; ++c) {
-          const int block = (((c + n * 9) / 48) * 37 + ((r + n * 4) / 48) * 71) & 127;
-          rnd = rnd * 1664525u + 1013904223u;
-          y[static_cast<size_t>(r) * W + static_cast<size_t>(c)] = static_cast<char>(40 + block + ((c + r + n) & 31) + static_cast<int>(rnd >> 29));
-        }
-      f.write(y.data(), static_cast<std::streamsize>(y.size()));
-      f.write(uv.data(), static_cast<std::streamsize>(uv.size()));
-    }
-    if (!f) { say("no room for the speed test"); return res; }
-  }
+  constexpr int W = 1280, H = 720, N = kPictureFrames, LOOPS = 4, FPS = 60;
+  if (!write_test_picture(raw)) { say("no room for the speed test"); return res; }
   MediaInfo src;
   src.codec = "rawvideo"; src.width = W; src.height = H; src.fps = FPS; src.seconds = static_cast<double>(N) * LOOPS / FPS;
   for (const char* codec : {"h264", "hevc", "av1"}) {

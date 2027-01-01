@@ -39,6 +39,8 @@ class Tools {
   mutable std::string encoders_;  // `ffmpeg -encoders`, asked once
 };
 
+bool write_test_picture(const fs::path& file);  // 24 frames of 720p that are always equally hard to encode
+
 // What the encoder needs from the server around it.
 struct EncodeHost {
   struct Job { std::string id, name; fs::path file; int64_t bytes = 0; double seconds = 0; EncodeTarget target; };

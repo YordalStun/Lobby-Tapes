@@ -172,6 +172,7 @@ gl_server --make-owner NAME       give NAME the Admin pages
 gl_server --invite                the line to send friends
 gl_server --address HOST[:PORT]   the address friends connect to
 gl_server --test-encoder          how fast this machine makes videos smaller
+gl_server --load-test 24          a day of work that shows how a rented server holds its processor back
 gl_server --list-users
 gl_server --new-media-key         go on without encrypted videos that can't be opened any more
 gl_server --status

@@ -11,12 +11,14 @@
 #include "db.h"
 #include "encoder.h"
 #include "gate.h"
+#include "loadtest.h"
 #include "proc.h"
 #include "server.h"
 #include "settings.h"
 #include "vault.h"
 #include <chrono>
 #include <fstream>
+#include <map>
 #include <random>
 #include <set>
 #include <thread>
@@ -1493,4 +1495,45 @@ TEST("cloud: the panel opens with its own key, from this machine, and nothing el
   // The key isn't good for the real door, and the panel isn't there.
   Door door(c.e);
   CHECK_EQ(door.c.get("/api/state")->status, 401);
+}
+
+// ---------------------------------------------------------------- how a rented server holds back
+
+namespace {
+// A made-up machine: speed(t) is the share of its first speed after t seconds of hard work.
+std::vector<LoadSample> made_up(std::function<double(double)> hard, double worth, double one_paused, double all_paused, std::function<double(int)> hour, double back_after) {
+  std::vector<LoadSample> v;
+  double t = 0;
+  auto add = [&](const char* phase, const char* what, int threads, double speed, double paused = 0) { LoadSample s; s.at_s = t; s.ms = static_cast<int64_t>(t * 1000); s.phase = phase; s.what = what; s.threads = threads; s.speed = speed; s.paused = paused; v.push_back(s); };
+  add("cores", "1 thread", 1, 10, one_paused);
+  add("cores", "4 threads", 4, 10 * worth, all_paused);
+  for (int i = 0; i < 360; ++i, t += 60) add("hold", "h264", 4, 3 * hard(i * 60));
+  const double end = t;
+  for (int i = 0; i < 60; ++i) { t += 60; add("rest", "4 threads", 4, 10 * worth * (t - end >= back_after ? 1 : 0.4)); }
+  for (const char* p : {"25%", "50%", "75%"}) for (int i = 0; i < 60; ++i, t += 60) add("part", p, 4, 10 * worth * (std::string(p) == "75%" ? hard(i * 200) : 1));
+  for (int i = 0; i < 72; ++i, t += 600) add("watch", "4 threads", 4, 10 * worth * hour(static_cast<int>(t / 3600) % 24));
+  return v;
+}
+std::map<std::string, LoadFinding> by_id(const std::vector<LoadSample>& s) { std::map<std::string, LoadFinding> m; for (auto& f : judge_load(s, 4)) m[f.id] = f; return m; }
+}  // namespace
+
+TEST("load test: says which way a server holds back, and nothing when it doesn't") {
+  auto flat = [](double) { return 1.0; };
+  auto always = [](int) { return 1.0; };
+  auto good = by_id(made_up(flat, 3.9, 0.001, 0.002, always, 0));
+  for (auto& [id, f] : good) CHECK(!f.bad);
+  CHECK(good["night"].text.find("18 hours") != std::string::npos);
+  // Fast for half an hour, then a third of it, and back after ten minutes.
+  auto burst = by_id(made_up([](double t) { return t < 1800 ? 1.0 : 0.33; }, 3.9, 0, 0, always, 600));
+  CHECK(burst["burst"].bad);
+  CHECK(burst["burst"].text.find("30 minutes") != std::string::npos || burst["burst"].text.find("29 minutes") != std::string::npos);
+  CHECK(burst["burst"].text.find("33%") != std::string::npos);
+  CHECK(burst["burst"].text.find("11 minutes") != std::string::npos || burst["burst"].text.find("10 minutes") != std::string::npos);
+  CHECK(burst["steady"].title.find("50%") != std::string::npos);
+  CHECK(!burst["neighbours"].bad);
+  auto capped = by_id(made_up(flat, 2.0, 0.005, 0.5, always, 0));
+  CHECK(capped["cap"].bad && capped["cores"].bad && !capped["burst"].bad);
+  auto busy = by_id(made_up(flat, 3.9, 0.08, 0.1, [](int h) { return h >= 18 && h < 23 ? 0.5 : 1.0; }, 0));
+  CHECK(busy["pauses"].bad && busy["neighbours"].bad);
+  CHECK(judge_load({}, 4).empty());
 }

@@ -24,6 +24,7 @@
 #include "gl/log.h"
 #include "gl/version.h"
 #include "proc.h"
+#include "loadtest.h"
 #include "server.h"
 #include "updater.h"
 #include "versions.h"
@@ -73,6 +74,8 @@ static void usage() {
       "  gl_server --remove NAME\n"
       "  gl_server --revoke FINGERPRINT\n"
       "  gl_server --test-encoder            how fast this machine makes videos smaller\n"
+      "  gl_server --load-test [HOURS]       how a rented server holds its processor back: works it for a day (24) in\n"
+      "                                      different ways and writes a report. Ctrl+C ends it with what it knows\n"
       "  gl_server --list-users | --status | --version\n\n"
       "A server for everyone, where anyone with the app can start a crew:\n"
       "  gl_server --open-to-everyone --address HOST:PORT --port PORT\n"
@@ -128,6 +131,23 @@ static int run(const std::vector<std::string>& a) {
   o.new_media_key = has("--new-media-key");
   std::string err;
   auto failed = [&] { std::fprintf(stderr, "%s\n", err.c_str()); return 1; };
+
+  if (has("--load-test")) {
+    double hours = 24;
+    if (const auto h = val("--load-test"); !h.empty() && h[0] != '-') hours = std::atof(h.c_str());
+    if (!(hours >= 0.01 && hours <= 168)) { std::fprintf(stderr, "Give it a number of hours, up to 168.\n"); return 1; }
+    std::signal(SIGINT, on_signal);
+    std::signal(SIGTERM, on_signal);
+    std::printf("This works the processor hard for hours. Check that your provider allows it, and stop other programs: they'd count too.\n"
+                "%.3g hours. Ctrl+C ends it earlier, with what it knows by then.\n\n", hours);
+    std::fflush(stdout);
+    LoadTest t(o.data_dir / "load-test", hours, [] { return g_stop != 0; }, [](const std::string& s) { std::printf("%s\n", s.c_str()); std::fflush(stdout); });
+    if (!t.run(&err)) return failed();
+    std::printf("\n");
+    for (auto& f : judge_load(t.samples(), std::max(1, static_cast<int>(std::thread::hardware_concurrency())))) std::printf("%s %s\n    %s\n", f.bad ? "[!]" : "[ok]", f.title.c_str(), f.text.c_str());
+    std::printf("\nThe whole report, to open in a browser:\n  %s\n", t.report().string().c_str());
+    return 0;
+  }
 
   if (has("--init")) {
     auto r = FriendServer::init(o.data_dir, vals("--host"), o.port, &err);
